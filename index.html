@@ -3,11 +3,11 @@
 <head>
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width,initial-scale=1.0,viewport-fit=cover" />
-<title>SMC Live Signal — Lecture 8 Engine</title>
+<title>SMC Live Signal — Lecture 8 + MSS/CISD</title>
 <script src="https://unpkg.com/lightweight-charts@4.2.0/dist/lightweight-charts.standalone.production.js"></script>
 <style>
-:root,[data-theme="light"]{--bg:#F4F6F9;--card:#FFF;--sub:#F8FAFC;--bd:#E2E8F0;--tx:#18212F;--mu:#64748B;--ac:#18212F;--atx:#FFF;--bull:#15803D;--bbg:#ECFDF5;--bbd:#6EE7B7;--bear:#B91C1C;--rbg:#FEF2F2;--rbd:#FCA5A5;--wait:#475569;--wbg:#F1F5F9;--eq:#D97706;--sth:#D97706;--stl:#0284C7}
-[data-theme="dark"]{--bg:#0D1117;--card:#161B22;--sub:#1C2330;--bd:#2C3646;--tx:#E6EDF3;--mu:#8B949E;--ac:#F1F5F9;--atx:#0F172A;--bull:#34D399;--bbg:rgba(16,185,129,.14);--bbd:rgba(52,211,153,.35);--bear:#F87171;--rbg:rgba(239,68,68,.14);--rbd:rgba(248,113,113,.35);--wait:#94A3B8;--wbg:#1C2330;--eq:#FBBF24;--sth:#FBBF24;--stl:#38BDF8}
+:root,[data-theme="light"]{--bg:#F4F6F9;--card:#FFF;--sub:#F8FAFC;--bd:#E2E8F0;--tx:#18212F;--mu:#64748B;--ac:#18212F;--atx:#FFF;--bull:#15803D;--bbg:#ECFDF5;--bbd:#6EE7B7;--bear:#B91C1C;--rbg:#FEF2F2;--rbd:#FCA5A5;--wait:#475569;--wbg:#F1F5F9;--eq:#D97706}
+[data-theme="dark"]{--bg:#0D1117;--card:#161B22;--sub:#1C2330;--bd:#2C3646;--tx:#E6EDF3;--mu:#8B949E;--ac:#F1F5F9;--atx:#0F172A;--bull:#34D399;--bbg:rgba(16,185,129,.14);--bbd:rgba(52,211,153,.35);--bear:#F87171;--rbg:rgba(239,68,68,.14);--rbd:rgba(248,113,113,.35);--wait:#94A3B8;--wbg:#1C2330;--eq:#FBBF24}
 *{box-sizing:border-box}
 body{margin:0;padding:12px 12px 28px;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;background:var(--bg);color:var(--tx);font-size:13.5px}
 .wrap{max-width:860px;margin:0 auto;display:flex;flex-direction:column;gap:10px}
@@ -69,8 +69,8 @@ body{margin:0;padding:12px 12px 28px;font-family:-apple-system,BlinkMacSystemFon
 
   <div class="sig" id="sigCard">
     <div class="sig-head">
-      <div><div class="lbl">LIVE CONFLUENCE SETUP (MIN 4/6)</div><div class="sig-title wait-tx" id="sigTitle">WAIT / NO TRADE</div></div>
-      <div class="score" id="sigScore">Score: 0 / 6</div>
+      <div><div class="lbl">LIVE CONFLUENCE SETUP (MIN 5/7)</div><div class="sig-title wait-tx" id="sigTitle">WAIT / NO TRADE</div></div>
+      <div class="score" id="sigScore">Score: 0 / 7</div>
     </div>
     <div class="sub" id="sigSub" style="margin-top:4px">High-probability setup ka wait ho raha hai...</div>
     <div class="grid">
@@ -100,13 +100,13 @@ body{margin:0;padding:12px 12px 28px;font-family:-apple-system,BlinkMacSystemFon
 
   <div class="grid">
     <div class="box"><div class="lbl">Protected STH / STL</div><div class="val" id="kProt">—</div></div>
-    <div class="box"><div class="lbl">Last ITH / ITL</div><div class="val" id="kHL">—</div></div>
+    <div class="box"><div class="lbl">MSS / CISD Status</div><div class="val" id="kMC">—</div></div>
     <div class="box"><div class="lbl">Double POI (OB/BPR)</div><div class="val" id="kPOI">—</div></div>
     <div class="box"><div class="lbl">Inside Bars Filtered</div><div class="val" id="kIn">0</div></div>
   </div>
 
   <div class="card">
-    <div style="font-weight:800;margin-bottom:6px">Lecture-8 Confluence Checklist</div>
+    <div style="font-weight:800;margin-bottom:6px">Lecture-8 + MSS/CISD Checklist</div>
     <div class="checks" id="chkList"></div>
   </div>
 </div>
@@ -161,7 +161,37 @@ function parseStructure(cs){
   const stl=sL.filter(x=>!loSet.has(x.i)).map(x=>({...x,type:'STL'}));
   const lH=ith[ith.length-1],lL=itl[itl.length-1],cl=cs[cs.length-1].close;
   const bias=(lH&&cl>lH.p)?'bull':(lL&&cl<lL.p)?'bear':(lL&&lH)?(lL.i>lH.i?'bull':'bear'):'bull';
-  return {ith,itl,sth,stl,lH,lL,bias,inside,cl};
+  return {ith,itl,sth,stl,sH,sL,lH,lL,bias,inside,cl};
+}
+
+function detectMSS_CISD(cs,m,bull){
+  const start=Math.max(5,cs.length-28);
+  let mss=null,cisd=null;
+  // MSS: body close beyond most recent STH (bull) or STL (bear) in last 28 candles
+  const swings=bull?m.sH:m.sL;
+  const refSw=[...swings].reverse().find(x=>x.i<cs.length-2&&x.i>=cs.length-55);
+  if(refSw){
+    for(let k=Math.max(refSw.i+1,start);k<cs.length;k++){
+      const c=cs[k];
+      if(bull&&c.close>refSw.p&&c.close>c.open){mss={t:c.time,p:refSw.p,type:'MSS'};break;}
+      if(!bull&&c.close<refSw.p&&c.close<c.open){mss={t:c.time,p:refSw.p,type:'MSS'};break;}
+    }
+  }
+  // CISD: body close beyond open of last opposing-color candle sequence before push
+  for(let k=cs.length-1;k>=start;k--){
+    const c=cs[k];
+    if(bull&&c.close>c.open){
+      let j=k-1,seqOpen=null;
+      while(j>=Math.max(0,k-6)&&cs[j].close<cs[j].open){seqOpen=cs[j].open;j--;}
+      if(seqOpen!==null&&c.close>seqOpen){cisd={t:c.time,p:seqOpen,type:'CISD'};break;}
+    }
+    if(!bull&&c.close<c.open){
+      let j=k-1,seqOpen=null;
+      while(j>=Math.max(0,k-6)&&cs[j].close>cs[j].open){seqOpen=cs[j].open;j--;}
+      if(seqOpen!==null&&c.close<seqOpen){cisd={t:c.time,p:seqOpen,type:'CISD'};break;}
+    }
+  }
+  return {mss,cisd};
 }
 
 function buildSignal(cs,htf){
@@ -173,17 +203,17 @@ function buildSignal(cs,htf){
   const htfBias=hm?hm.bias:m.bias;
   const eq=(m.lH.p+m.lL.p)/2;
   const aligned=m.bias===htfBias;
+  const isBull=htfBias==='bull';
 
-  // Protected leg swing (STH/STL inside active bias)
-  const prot=htfBias==='bull'?(m.stl[m.stl.length-1]||m.lL):(m.sth[m.sth.length-1]||m.lH);
-  const protSafe=prot?(htfBias==='bull'?price>prot.p:price<prot.p):false;
+  const prot=isBull?(m.stl[m.stl.length-1]||m.lL):(m.sth[m.sth.length-1]||m.lH);
+  const protSafe=prot?(isBull?price>prot.p:price<prot.p):false;
 
-  // Recent ITH/ITL Liquidity Sweep (last 30 candles)
   let bSw=null,sSw=null;
   m.itl.slice(-5).forEach(lv=>{for(let k=Math.max(lv.i+2,cs.length-30);k<cs.length;k++){if(cs[k].low<lv.p&&cs[k].close>lv.p){bSw={w:cs[k].low,lv:lv.p};break;}}});
   m.ith.slice(-5).forEach(lv=>{for(let k=Math.max(lv.i+2,cs.length-30);k<cs.length;k++){if(cs[k].high>lv.p&&cs[k].close<lv.p){sSw={w:cs[k].high,lv:lv.p};break;}}});
 
-  // Fresh FVG + BPR + Order Block detection (last 40 candles)
+  const {mss,cisd}=detectMSS_CISD(cs,m,isBull);
+
   const bFvgs=[],sFvgs=[];
   for(let i=Math.max(2,cs.length-40);i<cs.length;i++){
     const c0=cs[i-2],c2=cs[i];
@@ -192,39 +222,37 @@ function buildSignal(cs,htf){
   }
   const bFvg=bFvgs[bFvgs.length-1]||null,sFvg=sFvgs[sFvgs.length-1]||null;
 
-  // BPR (overlap between a bullish FVG and bearish FVG)
   let bpr=null;
   for(const bf of bFvgs)for(const sf of sFvgs){
     const bot=Math.max(bf.bot,sf.bot),top=Math.min(bf.top,sf.top);
     if(top>bot)bpr={bot,top};
   }
-
-  // Last opposing candle Order Block near swing
   let bOB=null,sOB=null;
   for(let i=cs.length-3;i>=Math.max(0,cs.length-35);i--){
     if(!bOB&&cs[i].close<cs[i].open&&cs[i+1].close>cs[i].high)bOB={bot:cs[i].low,top:cs[i].high};
     if(!sOB&&cs[i].close>cs[i].open&&cs[i+1].close<cs[i].low)sOB={bot:cs[i].low,top:cs[i].high};
   }
 
-  const isBull=htfBias==='bull';
   const hasFvg=isBull?!!bFvg:!!sFvg;
   const hasDbl=isBull?!!(bpr||(bFvg&&bOB)):!!(bpr||(sFvg&&sOB));
+  const mcOk=!!(mss||cisd);
+  const mcTxt=mss&&cisd?'MSS + CISD':mss?'MSS ONLY':cisd?'CISD ONLY':'WAIT';
 
   const checks=[
     {lbl:`1. HTF (${htfOf(tf)}) Fractal Bias: ${htfBias.toUpperCase()}`,ok:aligned,val:aligned?'ALIGNED':'COUNTER'},
     {lbl:`2. Zone (${isBull?'Discount < 0.5 EQ':'Premium > 0.5 EQ'})`,ok:isBull?price<=eq:price>=eq,val:isBull?(price<=eq?'DISC':'PREM'):(price>=eq?'PREM':'DISC')},
     {lbl:`3. Protected ${isBull?'STL/ITL':'STH/ITH'} Intact`,ok:protSafe,val:prot?prot.type+' SAFE':'NONE'},
     {lbl:`4. Recent ITH/ITL Liquidity Sweep`,ok:isBull?!!bSw:!!sSw,val:(isBull?bSw:sSw)?'SWEPT':'WAIT'},
-    {lbl:`5. Fresh Unmitigated FVG`,ok:hasFvg,val:hasFvg?'ACTIVE':'NONE'},
-    {lbl:`6. Double POI (OB / BPR Confluence)`,ok:hasDbl,val:bpr?'BPR':(hasDbl?'OB+FVG':'NONE')}
+    {lbl:`5. MSS / CISD Confirmation`,ok:mcOk,val:mcTxt},
+    {lbl:`6. Fresh Unmitigated FVG`,ok:hasFvg,val:hasFvg?'ACTIVE':'NONE'},
+    {lbl:`7. Double POI (OB / BPR Confluence)`,ok:hasDbl,val:bpr?'BPR':(hasDbl?'OB+FVG':'NONE')}
   ];
   const score=checks.filter(x=>x.ok).length;
 
   let dir='WAIT',entry=null,sl=null,tp=null,rr=null;
-  if(score>=4){
+  if(score>=5){
     dir=isBull?'BUY':'SELL';
-    const refFvg=isBull?bFvg:sFvg;
-    const refOB=isBull?bOB:sOB;
+    const refFvg=isBull?bFvg:sFvg,refOB=isBull?bOB:sOB;
     if(isBull){
       entry=bpr?(bpr.top+bpr.bot)/2:refFvg?(refFvg.top+refFvg.bot)/2:refOB?(refOB.top+refOB.bot)/2:price;
       const baseSL=bSw?Math.min(bSw.w,prot?prot.p:m.lL.p):(prot?prot.p:m.lL.p);
@@ -241,7 +269,7 @@ function buildSignal(cs,htf){
       rr=((entry-tp)/(sl-entry)).toFixed(2);
     }
   }
-  return {dir,score,eq,entry,sl,tp,rr,checks,m,hm,prot,bpr,hasDbl,htfBias};
+  return {dir,score,eq,entry,sl,tp,rr,checks,m,hm,prot,bpr,hasDbl,htfBias,mss,cisd,mcTxt};
 }
 
 function updateUI(lbl){
@@ -259,12 +287,12 @@ function updateUI(lbl){
   $('sigCard').className='sig '+(s.dir==='BUY'?'sig-buy':s.dir==='SELL'?'sig-sell':'');
   $('sigTitle').className='sig-title '+(s.dir==='BUY'?'buy-tx':s.dir==='SELL'?'sell-tx':'wait-tx');
   $('sigTitle').textContent=s.dir==='BUY'?'HIGH-PROB BUY':s.dir==='SELL'?'HIGH-PROB SELL':'WAIT / NO TRADE';
-  $('sigScore').textContent=`Score: ${s.score} / 6`;
-  $('sigSub').textContent=s.dir==='WAIT'?'Score 4/6 ya zyada hone par hi clean entry dikhegi.':`${s.dir==='BUY'?'Bullish':'Bearish'} Lecture-8 confluence aligned (${s.score}/6).`;
+  $('sigScore').textContent=`Score: ${s.score} / 7`;
+  $('sigSub').textContent=s.dir==='WAIT'?'Score 5/7 ya zyada hone par hi clean entry dikhegi.':`${s.dir==='BUY'?'Bullish':'Bearish'} confluence aligned (${s.score}/7 • ${s.mcTxt}).`;
   $('vEnt').textContent=fmt(s.entry);$('vSL').textContent=fmt(s.sl);$('vTP').textContent=fmt(s.tp);$('vRR').textContent=s.rr?'1 : '+s.rr:'—';
 
   $('kProt').textContent=s.prot?`${s.prot.type} ${fmt(s.prot.p)}`:'—';
-  $('kHL').textContent=(s.m.lH&&s.m.lL)?`${fmt(s.m.lH.p)} / ${fmt(s.m.lL.p)}`:'—';
+  $('kMC').textContent=s.mcTxt||'—';
   $('kPOI').textContent=s.bpr?'BPR Active':s.hasDbl?'OB + FVG':'None';
   $('kIn').textContent=s.m.inside;
 
@@ -279,8 +307,7 @@ function updateUI(lbl){
   if(s.tp)addLine(s.tp,dark?'#34D399':'#15803D','TP',2);
 
   if($('chkMk').checked&&series){
-    const mks=[...s.m.ith.slice(-8),...s.m.itl.slice(-8),...s.m.sth.slice(-6),...s.m.stl.slice(-6)]
-      .sort((a,b)=>a.t-b.t)
+    const mks=[...s.m.ith.slice(-6),...s.m.itl.slice(-6),...s.m.sth.slice(-5),...s.m.stl.slice(-5)]
       .map(p=>({
         time:p.t,
         position:(p.type==='ITH'||p.type==='STH')?'aboveBar':'belowBar',
@@ -288,6 +315,9 @@ function updateUI(lbl){
         shape:(p.type==='ITH'||p.type==='STH')?'arrowDown':'arrowUp',
         text:p.type
       }));
+    if(s.mss)mks.push({time:s.mss.t,position:s.htfBias==='bull'?'belowBar':'aboveBar',color:'#7C3AED',shape:'circle',text:'MSS'});
+    if(s.cisd)mks.push({time:s.cisd.t,position:s.htfBias==='bull'?'belowBar':'aboveBar',color:'#0EA5E9',shape:'square',text:'CISD'});
+    mks.sort((a,b)=>a.time-b.time);
     series.setMarkers(mks);
   }else if(series){series.setMarkers([]);}
 }
@@ -345,7 +375,7 @@ document.querySelectorAll('[data-sym]').forEach(b=>b.onclick=()=>{
 $('goSym').onclick=()=>{
   const v=$('customSym').value.trim().toUpperCase();if(!v)return;
   sym=v.endsWith('USDT')?v:v+'USDT';
-  document.querySelectorAll('[data-sym]').forEach(x=>x.classList.remove('active'));
+    document.querySelectorAll('[data-sym]').forEach(x=>x.classList.remove('active'));
   load();
 };
 document.querySelectorAll('[data-tf]').forEach(b=>b.onclick=()=>{
