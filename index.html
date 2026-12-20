@@ -638,6 +638,116 @@ setTimeout(runPOI,1300);
 document.querySelectorAll('[data-sym],[data-tf],#goSym,#refBtn').forEach(el=>el.addEventListener('click',()=>setTimeout(runPOI,500)));
 })();
 </script>
+<style>
+.bias-card{background:var(--card);border:1px solid var(--bd);border-radius:14px;padding:11px;margin-top:2px}
+.bias-grid{display:grid;grid-template-columns:repeat(2,1fr);gap:7px;margin-top:8px}
+@media(min-width:560px){.bias-grid{grid-template-columns:repeat(4,1fr)}}
+.bias-b{background:var(--sub);border:1px solid var(--bd);border-radius:10px;padding:7px 9px}
+.bias-b.up{background:var(--bbg);border-color:var(--bbd);color:var(--bull)}
+.bias-b.dn{background:var(--rbg);border-color:var(--rbd);color:var(--bear)}
+.bias-msg{margin-top:8px;padding:8px 10px;border-radius:10px;font-size:12px;font-weight:700;background:#ECFDF5;border:1px solid #6EE7B7;color:#047857}
+.bias-msg.dn{background:#FEF2F2;border-color:#FCA5A5;color:#B91C1C}
+.bias-msg.mx{background:#FFFBEB;border-color:#FCD34D;color:#B45309}
+[data-theme="dark"] .bias-msg{background:rgba(16,185,129,.14);border-color:rgba(52,211,153,.35);color:#34D399}
+[data-theme="dark"] .bias-msg.dn{background:rgba(239,68,68,.14);border-color:rgba(248,113,113,.35);color:#F87171}
+[data-theme="dark"] .bias-msg.mx{background:rgba(245,158,11,.14);border-color:rgba(251,191,36,.35);color:#FBBF24}
+</style>
+<script>
+(()=>{
+const target=document.getElementById('chkList')?.closest('.card');
+if(!target)return;
+const box=document.createElement('div');
+box.className='bias-card';
+box.innerHTML=`<div style="font-weight:800;font-size:13px">Lecture-9 Master Bias Engine (Time/Price + Daily + Dealing Range)</div>
+<div class="bias-grid">
+  <div class="bias-b" id="bMC"><div class="lbl">Macro (1M) • OLHC/OHLC</div><div class="val" id="bM">—</div><div class="lbl" id="bMS" style="margin-top:2px">—</div></div>
+  <div class="bias-b" id="bWC"><div class="lbl">Interm. (1W) • PWH/PWL</div><div class="val" id="bW">—</div><div class="lbl" id="bWS" style="margin-top:2px">—</div></div>
+  <div class="bias-b" id="bDC"><div class="lbl">Daily (1D) • PDH/PDL</div><div class="val" id="bD">—</div><div class="lbl" id="bDS" style="margin-top:2px">—</div></div>
+  <div class="bias-b" id="bRC"><div class="lbl">Dealing Range (0.5 EQ)</div><div class="val" id="bR">—</div><div class="lbl" id="bRS" style="margin-top:2px">—</div></div>
+</div>
+<div class="bias-msg mx" id="bMsg">Master Bias & Dealing Range loading...</div>`;
+target.before(box);
+
+const $=id=>document.getElementById(id);
+const curSym=()=>{const a=document.querySelector('[data-sym].active');if(a)return a.dataset.sym;const v=($('customSym')?.value||'').trim().toUpperCase();return v?(v.endsWith('USDT')?v:v+'USDT'):'BTCUSDT';};
+const dec=p=>p>=100?2:p>=1?4:6;
+const fmt=n=>n==null?'—':'$'+Number(n).toLocaleString('en-US',{minimumFractionDigits:dec(n),maximumFractionDigits:dec(n)});
+
+async function fK(s,iv,lim){
+  for(const u of [`https://data-api.binance.vision/api/v3/klines?symbol=${s}&interval=${iv}&limit=${lim}`,`https://api.binance.com/api/v3/klines?symbol=${s}&interval=${iv}&limit=${lim}`]){
+    try{const r=await fetch(u);if(!r.ok)continue;const d=await r.json();if(Array.isArray(d)&&d.length>=3)return d.map(k=>({o:+k[1],h:+k[2],l:+k[3],c:+k[4]}));}catch(e){}
+  }return null;
+}
+
+// Sweep vs Continuation Bias (last closed candle vs candle before it)
+function candleBias(bars){
+  if(!bars||bars.length<3)return {dir:'MIXED',mode:'WAIT',ref:null,open:0,cur:0};
+  const prev2=bars[bars.length-3],prev1=bars[bars.length-2],cur=bars[bars.length-1];
+  const swLo=prev1.l<prev2.l&&prev1.c>prev2.l;
+  const swHi=prev1.h>prev2.h&&prev1.c<prev2.h;
+  if(swLo&&!swHi)return {dir:'BULL',mode:'SWEEP LO',ref:prev1.h,open:cur.o,cur:cur.c};
+  if(swHi&&!swLo)return {dir:'BEAR',mode:'SWEEP HI',ref:prev1.l,open:cur.o,cur:cur.c};
+  if(prev1.c>prev2.h)return {dir:'BULL',mode:'CONT. UP',ref:prev1.h,open:cur.o,cur:cur.c};
+  if(prev1.c<prev2.l)return {dir:'BEAR',mode:'CONT. DN',ref:prev1.l,open:cur.o,cur:cur.c};
+  return {dir:prev1.c>=prev1.o?'BULL':'BEAR',mode:'INSIDE',ref:prev1.c>=prev1.o?prev1.h:prev1.l,open:cur.o,cur:cur.c};
+}
+
+function setCard(id,dir){
+  const el=$(id);if(!el)return;
+  el.className='bias-b'+(dir==='BULL'?' up':dir==='BEAR'?' dn':'');
+}
+
+async function runBias(){
+  const s=curSym();
+  const [mBars,wBars,dBars]=await Promise.all([fK(s,'1M',12),fK(s,'1w',16),fK(s,'1d',45)]);
+  if(!mBars||!wBars||!dBars)return;
+
+  const mb=candleBias(mBars),wb=candleBias(wBars),db=candleBias(dBars);
+  const price=dBars[dBars.length-1].c;
+
+  // Dealing Range on Daily (last 30 bars: check if both BSL and SSL swept)
+  const slice=dBars.slice(-30);
+  const drHi=Math.max(...slice.map(x=>x.h));
+  const drLo=Math.min(...slice.map(x=>x.l));
+  const eq=(drHi+drLo)/2;
+  const zone=price<=eq?'DISCOUNT':'PREMIUM';
+
+  // Macro Open Rule (OLHC / OHLC)
+  const mRule=mb.dir==='BULL'?(price<mb.open?'BUY < OPEN ✓':'ABOVE OPEN'):mb.dir==='BEAR'?(price>mb.open?'SELL > OPEN ✓':'BELOW OPEN'):'WAIT';
+  $('bM').textContent=`${mb.dir} (${mb.dir==='BULL'?'OLHC':'OHLC'})`;
+  $('bMS').textContent=`${mb.mode} • ${mRule}`;
+  setCard('bMC',mb.dir);
+
+  $('bW').textContent=`${wb.dir} (${wb.mode})`;
+  $('bWS').textContent=`Open: ${fmt(wb.open)}`;
+  setCard('bWC',wb.dir);
+
+  $('bD').textContent=`${db.dir} (${db.mode})`;
+  $('bDS').textContent=`Open: ${fmt(db.open)}`;
+  setCard('bDC',db.dir);
+
+  $('bR').textContent=`${zone} ${fmt(eq)}`;
+  $('bRS').textContent=`${fmt(drLo)} – ${fmt(drHi)}`;
+  setCard('bRC',zone==='DISCOUNT'?'BULL':'BEAR');
+
+  const votes=[mb.dir,wb.dir,db.dir].filter(x=>x==='BULL').length;
+  const msgEl=$('bMsg');
+  if(votes===3){
+    msgEl.className='bias-msg';
+    msgEl.textContent=`STRONG BULLISH (3/3): Macro+Weekly+Daily aligned. ${zone==='DISCOUNT'?'Discount zone active — DR High target tak buy setup dekho.':'Price Premium mein hai — Daily Open ke neeche pullback ka wait karo.'}`;
+  }else if(votes===0){
+    msgEl.className='bias-msg dn';
+    msgEl.textContent=`STRONG BEARISH (3/3): Macro+Weekly+Daily aligned. ${zone==='PREMIUM'?'Premium zone active — DR Low target tak sell setup dekho.':'Price Discount mein hai — Daily Open ke upar pullback ka wait karo.'}`;
+  }else{
+    msgEl.className='bias-msg mx';
+    msgEl.textContent=`MIXED / PULLBACK (${votes} Bull, ${3-votes} Bear): HTF ke against counter-trend trades weak ho sakte hain — target sirf nearest OB/FVG rakho.`;
+  }
+}
+
+setTimeout(runBias,1500);
+document.querySelectorAll('[data-sym],[data-tf],#goSym,#refBtn').forEach(el=>el.addEventListener('click',()=>setTimeout(runBias,600)));
+})();
+</script>
 
 </body>
 </html>
