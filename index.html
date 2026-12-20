@@ -542,6 +542,102 @@ setTimeout(runLiq,1100);
 document.querySelectorAll('[data-sym],[data-tf],#goSym,#refBtn').forEach(el=>el.addEventListener('click',()=>setTimeout(runLiq,450)));
 })();
 </script>
+<style>
+.poi-card{background:var(--card);border:1px solid var(--bd);border-radius:14px;padding:11px;margin-top:2px}
+.poi-grid{display:grid;grid-template-columns:repeat(2,1fr);gap:7px;margin-top:8px}
+@media(min-width:560px){.poi-grid{grid-template-columns:repeat(4,1fr)}}
+.poi-b{background:var(--sub);border:1px solid var(--bd);border-radius:10px;padding:7px 9px}
+.poi-msg{margin-top:8px;padding:8px 10px;border-radius:10px;font-size:12px;font-weight:700;background:#F5F3FF;border:1px solid #DDD6FE;color:#6D28D9}
+[data-theme="dark"] .poi-msg{background:rgba(139,92,246,.14);border-color:rgba(167,139,250,.35);color:#A78BFA}
+</style>
+<script>
+(()=>{
+const target=document.getElementById('chkList')?.closest('.card');
+if(!target)return;
+const box=document.createElement('div');
+box.className='poi-card';
+box.innerHTML=`<div style="font-weight:800;font-size:13px">Lecture-6 POI & Displacement Engine</div>
+<div class="poi-grid">
+  <div class="poi-b"><div class="lbl">IDM Sweep / Quality</div><div class="val" id="pIDM">—</div></div>
+  <div class="poi-b"><div class="lbl">1st OB (Decision)</div><div class="val" id="p1OB">—</div></div>
+  <div class="poi-b"><div class="lbl">Extreme OB (CHoCH)</div><div class="val" id="pEOB">—</div></div>
+  <div class="poi-b"><div class="lbl">Displacement / VI</div><div class="val" id="pDisp">—</div></div>
+</div>
+<div class="poi-msg" id="pMsg">POI zones & displacement loading...</div>`;
+target.before(box);
+
+const $=id=>document.getElementById(id);
+const curSym=()=>{const a=document.querySelector('[data-sym].active');if(a)return a.dataset.sym;const v=($('customSym')?.value||'').trim().toUpperCase();return v?(v.endsWith('USDT')?v:v+'USDT'):'BTCUSDT';};
+const curTf=()=>document.querySelector('[data-tf].active')?.dataset.tf||'15m';
+const dec=p=>p>=100?2:p>=1?4:6;
+const fmt=n=>n==null?'—':'$'+Number(n).toLocaleString('en-US',{minimumFractionDigits:dec(n),maximumFractionDigits:dec(n)});
+
+async function fK(s,iv){
+  for(const u of [`https://data-api.binance.vision/api/v3/klines?symbol=${s}&interval=${iv}&limit=120`,`https://api.binance.com/api/v3/klines?symbol=${s}&interval=${iv}&limit=120`]){
+    try{const r=await fetch(u);if(!r.ok)continue;const d=await r.json();if(Array.isArray(d)&&d.length>30)return d.map(k=>({o:+k[1],h:+k[2],l:+k[3],c:+k[4]}));}catch(e){}
+  }return null;
+}
+
+async function runPOI(){
+  const bars=await fK(curSym(),curTf());
+  if(!bars)return;
+  const n=bars.length,last=bars[n-1];
+
+  // Simple swing bias
+  const rH=Math.max(...bars.slice(-50,-1).map(b=>b.h));
+  const rL=Math.min(...bars.slice(-50,-1).map(b=>b.l));
+  const bull=last.c>=(rH+rL)/2;
+
+  // IDM (nearest minor swing in last 25 bars)
+  const seg=bars.slice(-25,-2);
+  const idm=bull?Math.min(...seg.slice(-10).map(b=>b.l)):Math.max(...seg.slice(-10).map(b=>b.h));
+  const idmSwept=bull?(last.l<idm&&last.c>idm):(last.h>idm&&last.c<idm);
+
+  // Find opposing OBs behind IDM
+  const obs=[];
+  for(let i=n-3;i>=Math.max(1,n-55);i--){
+    const b=bars[i],nx=bars[i+1];
+    if(bull&&b.c<b.o&&nx.c>b.h&&b.h<=idm*1.003)obs.push((b.h+b.l)/2);
+    if(!bull&&b.c>b.o&&nx.c<b.l&&b.l>=idm*0.997)obs.push((b.h+b.l)/2);
+  }
+  const firstOB=obs[0]||null;
+  const extOB=obs.length>1?obs[obs.length-1]:obs[0]||null;
+
+  // Displacement (recent FVG + strong candle body)
+  let hasDisp=false;
+  for(let i=n-10;i<n;i++){
+    if(i<2)continue;
+    const c0=bars[i-2],c1=bars[i-1],c2=bars[i];
+    const body=Math.abs(c1.c-c1.o),rng=Math.max(1e-9,c1.h-c1.l);
+    if(body/rng>=0.55&&((bull&&c2.l>c0.h)||(!bull&&c2.h<c0.l))){hasDisp=true;break;}
+  }
+
+  // Volume Imbalance (gap between consecutive candle bodies)
+  let vi=false;
+  for(let i=n-12;i<n;i++){
+    const a=bars[i-1],b=bars[i];
+    const aTop=Math.max(a.o,a.c),aBot=Math.min(a.o,a.c);
+    const bTop=Math.max(b.o,b.c),bBot=Math.min(b.o,b.c);
+    if(bBot>aTop||bTop<aBot){vi=true;break;}
+  }
+
+  $('pIDM').textContent=idmSwept?(obs.length===0?'SWEPT (HIGH)':'SWEPT (50%)'):'WAIT';
+  $('p1OB').textContent=fmt(firstOB);
+  $('pEOB').textContent=fmt(extOB);
+  $('pDisp').textContent=(hasDisp?'REAL DISP':'FAKE/WEAK')+(vi?' • VI':'');
+
+  let msg=`Bias: ${bull?'BULLISH':'BEARISH'}. `;
+  if(idmSwept&&obs.length===0)msg+='IDM sweep ke peeche koi OB nahi — clean setup chance.';
+  else if(idmSwept)msg+='IDM sweep hua par peeche OB bacha hai — 1st/Extreme OB tak trap ho sakta hai.';
+  else if(!hasDisp)msg+='Abhi FVG ke saath Displacement nahi dikha — bina displacement entry avoid karo.';
+  else msg+='Displacement active hai. Beech ke OBs skip karke sirf 1st ya Extreme OB par focus rakho.';
+  $('pMsg').textContent=msg;
+}
+
+setTimeout(runPOI,1300);
+document.querySelectorAll('[data-sym],[data-tf],#goSym,#refBtn').forEach(el=>el.addEventListener('click',()=>setTimeout(runPOI,500)));
+})();
+</script>
 
 </body>
 </html>
