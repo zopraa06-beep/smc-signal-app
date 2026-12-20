@@ -933,6 +933,182 @@ setTimeout(runL10,1600);
 document.querySelectorAll('[data-sym],[data-tf],#goSym,#refBtn').forEach(el=>el.addEventListener('click',()=>setTimeout(runL10,650)));
 })();
 </script>
+<style>
+.l11-card{background:var(--card);border:1.5px solid var(--bd);border-radius:15px;padding:12px;margin-top:4px}
+.l11-head{display:flex;justify-content:space-between;align-items:center;gap:6px;flex-wrap:wrap;margin-bottom:8px}
+.l11-title{font-weight:900;font-size:13.5px}
+.l11-score{font-size:11.5px;font-weight:800;padding:3px 10px;border-radius:999px;background:var(--sub);border:1px solid var(--bd)}
+.l11-score.hi{background:var(--bbg);border-color:var(--bbd);color:var(--bull)}
+.l11-score.dn{background:var(--rbg);border-color:var(--rbd);color:var(--bear)}
+.l11-tier{display:grid;grid-template-columns:repeat(3,1fr);gap:6px;margin-bottom:7px}
+.l11-t{background:var(--sub);border:1px solid var(--bd);border-radius:10px;padding:7px 8px;text-align:center}
+.l11-t.up{background:var(--bbg);border-color:var(--bbd);color:var(--bull)}
+.l11-t.dn{background:var(--rbg);border-color:var(--rbd);color:var(--bear)}
+.l11-grid{display:grid;grid-template-columns:repeat(2,1fr);gap:7px}
+@media(min-width:560px){.l11-grid{grid-template-columns:repeat(4,1fr)}}
+.l11-b{background:var(--sub);border:1px solid var(--bd);border-radius:10px;padding:7px 9px}
+.l11-b.ok{border-color:var(--bbd)}
+.l11-b.warn{border-color:#FCD34D}
+.l11-sub{font-size:10.5px;color:var(--mu);font-weight:600;margin-top:2px;line-height:1.3}
+.l11-verdict{margin-top:8px;padding:9px 11px;border-radius:10px;font-size:12px;font-weight:700;background:#F1F5F9;border:1px solid #CBD5E1;color:#334155;line-height:1.4}
+.l11-verdict.buy{background:var(--bbg);border-color:var(--bbd);color:var(--bull)}
+.l11-verdict.sell{background:var(--rbg);border-color:var(--rbd);color:var(--bear)}
+.l11-verdict.trap{background:#FFFBEB;border-color:#FCD34D;color:#B45309}
+[data-theme="dark"] .l11-verdict{background:#1C2330;border-color:#2C3646;color:#CBD5E1}
+[data-theme="dark"] .l11-verdict.trap{background:rgba(245,158,11,.14);border-color:rgba(251,191,36,.35);color:#FBBF24}
+</style>
+<script>
+(()=>{
+const target=document.getElementById('chkList')?.closest('.card');
+if(!target)return;
+const box=document.createElement('div');
+box.className='l11-card';
+box.innerHTML=`<div class="l11-head">
+  <div class="l11-title">Lecture-11 True ICT Engine (4 Pillars • Fractal Cycle • ERL/IRL)</div>
+  <span class="l11-score" id="l11Sc">Pillars: 0 / 4</span>
+</div>
+<div class="l11-tier">
+  <div class="l11-t" id="l11HT"><div class="lbl">HTF (1D/1W) • Direction</div><div class="val" id="l11HTV">—</div></div>
+  <div class="l11-t" id="l11MT"><div class="lbl">MTF (1H/4H) • Zone/MSS</div><div class="val" id="l11MTV">—</div></div>
+  <div class="l11-t" id="l11LT"><div class="lbl">LTF (15m) • Fuel/Exec</div><div class="val" id="l11LTV">—</div></div>
+</div>
+<div class="l11-grid">
+  <div class="l11-b" id="p1B"><div class="lbl">1. Fractal Cycle</div><div class="val" id="l11Cyc">—</div><div class="l11-sub" id="l11CycS">Pending HTF FVG check</div></div>
+  <div class="l11-b" id="p2B"><div class="lbl">2. ITH/ITL vs STH/STL</div><div class="val" id="l11Str">—</div><div class="l11-sub" id="l11StrS">1H Major Swing</div></div>
+  <div class="l11-b" id="p3B"><div class="lbl">3. Major P/D (0.5 EQ)</div><div class="val" id="l11PD">—</div><div class="l11-sub" id="l11PDS">Fib 0 / 0.5 / 1</div></div>
+  <div class="l11-b" id="p4B"><div class="lbl">4. ERL / IRL & Fuel</div><div class="val" id="l11Liq">—</div><div class="l11-sub" id="l11LiqS">Sweep + Displacement</div></div>
+</div>
+<div class="l11-verdict" id="l11Msg">Lecture-11 True ICT 4-Pillar Engine loading...</div>`;
+target.before(box);
+
+const $=id=>document.getElementById(id);
+const curSym=()=>{const a=document.querySelector('[data-sym].active');if(a)return a.dataset.sym;const v=($('customSym')?.value||'').trim().toUpperCase();return v?(v.endsWith('USDT')?v:v+'USDT'):'BTCUSDT';};
+const dec=p=>p>=100?2:p>=1?4:6;
+const fmt=n=>n==null?'—':'$'+Number(n).toLocaleString('en-US',{minimumFractionDigits:dec(n),maximumFractionDigits:dec(n)});
+
+async function fK(s,iv,lim){
+  for(const u of [`https://data-api.binance.vision/api/v3/klines?symbol=${s}&interval=${iv}&limit=${lim}`,`https://api.binance.com/api/v3/klines?symbol=${s}&interval=${iv}&limit=${lim}`]){
+    try{const r=await fetch(u);if(!r.ok)continue;const d=await r.json();if(Array.isArray(d)&&d.length>20)return d.map(k=>({o:+k[1],h:+k[2],l:+k[3],c:+k[4]}));}catch(e){}
+  }return null;
+}
+
+function getSwings(cs){
+  const clean=[];
+  for(let i=0;i<cs.length;i++){
+    const c=cs[i];
+    if(clean.length&&c.h<=clean[clean.length-1].h&&c.l>=clean[clean.length-1].l)continue;
+    clean.push({...c,i});
+  }
+  const sH=[],sL=[];
+  for(let i=1;i<clean.length-1;i++){
+    if(clean[i].h>clean[i-1].h&&clean[i].h>clean[i+1].h)sH.push({i:clean[i].i,p:clean[i].h});
+    if(clean[i].l<clean[i-1].l&&clean[i].l<clean[i+1].l)sL.push({i:clean[i].i,p:clean[i].l});
+  }
+  const ith=[],itl=[],hSet=new Set(),lSet=new Set();
+  for(let j=1;j<sH.length-1;j++)if(sH[j].p>sH[j-1].p&&sH[j].p>sH[j+1].p){ith.push(sH[j]);hSet.add(sH[j].i);}
+  for(let j=1;j<sL.length-1;j++)if(sL[j].p<sL[j-1].p&&sL[j].p<sL[j+1].p){itl.push(sL[j]);lSet.add(sL[j].i);}
+  const sth=sH.filter(x=>!hSet.has(x.i)),stl=sL.filter(x=>!lSet.has(x.i));
+  const lH=ith[ith.length-1],lL=itl[itl.length-1],cl=cs[cs.length-1].c;
+  const bias=(lH&&cl>lH.p)?'BULL':(lL&&cl<lL.p)?'BEAR':(lL&&lH)?(lL.i>lH.i?'BULL':'BEAR'):'BULL';
+  return {ith,itl,sth,stl,lH,lL,bias,cl};
+}
+
+function hasFreshFVG(cs,bull){
+  for(let i=Math.max(2,cs.length-25);i<cs.length;i++){
+    if(bull&&cs[i].l>cs[i-2].h&&!cs.slice(i+1).some(x=>x.l<=cs[i-2].h))return true;
+    if(!bull&&cs[i].h<cs[i-2].l&&!cs.slice(i+1).some(x=>x.h>=cs[i-2].l))return true;
+  }
+  return false;
+}
+
+async function runL11(){
+  const s=curSym();
+  const [dB,h4B,h1B,m15B]=await Promise.all([fK(s,'1d',80),fK(s,'4h',120),fK(s,'1h',160),fK(s,'15m',120)]);
+  if(!dB||!h4B||!h1B||!m15B)return;
+
+  const dS=getSwings(dB),h4S=getSwings(h4B),h1S=getSwings(h1B),m15S=getSwings(m15B);
+  const price=m15B[m15B.length-1].c;
+  const htfBull=dS.bias==='BULL';
+
+  // 3-Tier Cards
+  $('l11HT').className='l11-t '+(htfBull?'up':'dn');
+  $('l11HTV').textContent=`${dS.bias} ${htfBull?'↑':'↓'}`;
+  $('l11MT').className='l11-t '+(h1S.bias==='BULL'?'up':'dn');
+  $('l11MTV').textContent=`${h1S.bias} (4H: ${h4S.bias})`;
+  $('l11LT').className='l11-t '+(m15S.bias==='BULL'?'up':'dn');
+  $('l11LTV').textContent=`${m15S.bias} ${m15S.bias==='BULL'?'↑':'↓'}`;
+
+  // Pillar 1: Fractal Cycle Alignment (HTF vs MTF pending FVG)
+  const p1Ok=dS.bias===h4S.bias;
+  const pendingFvg=hasFreshFVG(h4B,htfBull);
+  $('l11Cyc').textContent=p1Ok?'CYCLE SYNC':'PULLBACK';
+  $('l11CycS').textContent=p1Ok?(pendingFvg?'4H FVG pending → run':'MTF aligned w/ 1D'):'4H counter-trend hurdle';
+  $('p1B').className='l11-b '+(p1Ok?'ok':'warn');
+
+  // Pillar 2: ITH/ITL vs STH/STL (1H Major Structure Shift validator)
+  const lSth=h1S.sth[h1S.sth.length-1],lStl=h1S.stl[h1S.stl.length-1];
+  const ithBrk=h1S.lH&&price>h1S.lH.p;
+  const itlBrk=h1S.lL&&price<h1S.lL.p;
+  const sthBrk=lSth&&price>lSth.p;
+  const stlBrk=lStl&&price<lStl.p;
+  let strTxt='STABLE',strSub='ITH/ITL intact',p2Ok=false;
+  if(ithBrk){strTxt='ITH BREAK ↑';strSub='Overall bias BULL';p2Ok=htfBull;}
+  else if(itlBrk){strTxt='ITL BREAK ↓';strSub='Overall bias BEAR';p2Ok=!htfBull;}
+  else if(sthBrk||stlBrk){strTxt=sthBrk?'STH BREAK':'STL BREAK';strSub='Temp pullback (50/50)';p2Ok=false;}
+  else{p2Ok=h1S.bias===dS.bias;}
+  $('l11Str').textContent=strTxt;
+  $('l11StrS').textContent=strSub;
+  $('p2B').className='l11-b '+(p2Ok?'ok':'warn');
+
+  // Pillar 3: Major Swing Premium / Discount (4H last 60 bars)
+  const mSlice=h4B.slice(-60);
+  const mHi=Math.max(...mSlice.map(x=>x.h)),mLo=Math.min(...mSlice.map(x=>x.l));
+  const eq=(mHi+mLo)/2;
+  const isDisc=price<=eq;
+  const p3Ok=htfBull?isDisc:!isDisc;
+  $('l11PD').textContent=isDisc?'DISCOUNT':'PREMIUM';
+  $('l11PDS').textContent=`EQ ${fmt(eq)} (${p3Ok?'VALID':'WAIT'})`;
+  $('p3B').className='l11-b '+(p3Ok?'ok':'warn');
+
+  // Pillar 4: ERL / IRL Liquidity Sweep + Displacement (15m)
+  const extSeg=m15B.slice(-50,-15);
+  const eH=Math.max(...extSeg.map(x=>x.h)),eL=Math.min(...extSeg.map(x=>x.l));
+  const intSeg=m15B.slice(-25,-5);
+  const iH=Math.max(...intSeg.map(x=>x.h)),iL=Math.min(...intSeg.map(x=>x.l));
+  const rec=m15B.slice(-12);
+  const irlSw=htfBull?rec.some(x=>x.l<iL&&x.c>iL):rec.some(x=>x.h>iH&&x.c<iH);
+  const erlSw=htfBull?rec.some(x=>x.l<eL&&x.c>eL):rec.some(x=>x.h>eH&&x.c<eH);
+  const disp=hasFreshFVG(m15B.slice(-18),htfBull);
+  const p4Ok=(irlSw||erlSw)&&disp;
+  $('l11Liq').textContent=p4Ok?(erlSw?'ERL + DISP':'IRL + DISP'):(irlSw||erlSw)?'SWEPT (NO DISP)':'NO FUEL';
+  $('l11LiqS').textContent=disp?'Fresh 15m FVG disp':'Wait for FVG disp';
+  $('p4B').className='l11-b '+(p4Ok?'ok':'warn');
+
+  // Final Score & Verdict
+  const score=[p1Ok,p2Ok,p3Ok,p4Ok].filter(Boolean).length;
+  const scEl=$('l11Sc'),vEl=$('l11Msg');
+  scEl.textContent=`Pillars: ${score} / 4`;
+  scEl.className='l11-score '+(score>=3?(htfBull?'hi':'dn'):'');
+
+  if(score===4){
+    vEl.className='l11-verdict '+(htfBull?'buy':'sell');
+    vEl.textContent=`TRUE ICT ${htfBull?'BUY':'SELL'} READY (4/4): Fractal Cycle synced, Major Structure valid, ${isDisc?'Discount':'Premium'} zone + IRL/ERL sweep aur Displacement confirm.`;
+  }else if(score===3){
+    vEl.className='l11-verdict '+(htfBull?'buy':'sell');
+    vEl.textContent=`HIGH-PROB ${htfBull?'BUY':'SELL'} (3/4): HTF (${dS.bias}) aligned. Missing pillar confirm hote hi crisp entry milegi.`;
+  }else if(!p1Ok&&(sthBrk||stlBrk)){
+    vEl.className='l11-verdict trap';
+    vEl.textContent=`PULLBACK / TRAP ZONE (${score}/4): 4H/1H counter-trend chal raha hai. Beech ke LTF OBs toot sakte hain — HTF FVG/zone tap ka wait karo.`;
+  }else{
+    vEl.className='l11-verdict';
+    vEl.textContent=`WAIT / NO TRADE (${score}/4): Kam se kam 3/4 pillars (especially Liquidity Sweep + Displacement + P/D zone) align hone do.`;
+  }
+}
+
+setTimeout(runL11,1800);
+document.querySelectorAll('[data-sym],[data-tf],#goSym,#refBtn').forEach(el=>el.addEventListener('click',()=>setTimeout(runL11,700)));
+})();
+</script>
 
 </body>
 </html>
