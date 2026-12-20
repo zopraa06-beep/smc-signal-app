@@ -400,5 +400,67 @@ window.addEventListener('resize',()=>{if(chart)chart.applyOptions({width:$('tvCh
 initChart();load();
 })();
 </script>
+  <style>
+.mtf-box{display:grid;grid-template-columns:repeat(3,1fr);gap:7px;margin-top:-2px}
+.tf-card{border:1px solid var(--bd);border-radius:11px;padding:8px 9px;background:var(--sub);text-align:center}
+.tf-card.up{background:var(--bbg);border-color:var(--bbd);color:var(--bull)}
+.tf-card.dn{background:var(--rbg);border-color:var(--rbd);color:var(--bear)}
+.frac-bar{padding:8px 11px;border-radius:11px;border:1px solid var(--bd);font-size:12px;font-weight:700;background:#FFFBEB;border-color:#FCD34D;color:#B45309}
+[data-theme="dark"] .frac-bar{background:rgba(245,158,11,.14);border-color:rgba(251,191,36,.35);color:#FBBF24}
+.frac-bar.ok{background:var(--bbg);border-color:var(--bbd);color:var(--bull)}
+.frac-bar.dn{background:var(--rbg);border-color:var(--rbd);color:var(--bear)}
+</style>
+<script>
+(()=>{
+const ban=document.getElementById('htfBan');
+if(!ban)return;
+const mtfEl=document.createElement('div');mtfEl.className='mtf-box';mtfEl.id='mtfRow';
+const fracEl=document.createElement('div');fracEl.className='frac-bar';fracEl.id='fracBan';
+fracEl.textContent='Fractal Matrix loading...';
+ban.after(mtfEl,fracEl);
+
+const chain=t=>t==='5m'?['15m','1h']:t==='15m'?['1h','4h']:t==='1h'?['4h','1d']:['1d','1w'];
+const curSym=()=>{
+  const a=document.querySelector('[data-sym].active');
+  if(a)return a.dataset.sym;
+  const v=(document.getElementById('customSym')?.value||'').trim().toUpperCase();
+  return v?(v.endsWith('USDT')?v:v+'USDT'):'BTCUSDT';
+};
+const curTf=()=>document.querySelector('[data-tf].active')?.dataset.tf||'15m';
+
+function getBias(cs){
+  const cl=[];
+  for(const c of cs){if(cl.length&&c.high<=cl[cl.length-1].high&&c.low>=cl[cl.length-1].low)continue;cl.push(c);}
+  const sH=[],sL=[];
+  for(let i=1;i<cl.length-1;i++){
+    if(cl[i].high>cl[i-1].high&&cl[i].high>cl[i+1].high)sH.push({i,p:cl[i].high});
+    if(cl[i].low<cl[i-1].low&&cl[i].low<cl[i+1].low)sL.push({i,p:cl[i].low});
+  }
+  const ith=[],itl=[];
+  for(let j=1;j<sH.length-1;j++)if(sH[j].p>sH[j-1].p&&sH[j].p>sH[j+1].p)ith.push(sH[j]);
+  for(let j=1;j<sL.length-1;j++)if(sL[j].p<sL[j-1].p&&sL[j].p<sL[j+1].p)itl.push(sL[j]);
+  const lH=ith[ith.length-1],lL=itl[itl.length-1],p=cs[cs.length-1].close;
+  return (lH&&p>lH.p)?'bull':(lL&&p<lL.p)?'bear':(lL&&lH)?(lL.i>lH.i?'bull':'bear'):'bull';
+}
+async function fB(s,iv){
+  for(const u of [`https://data-api.binance.vision/api/v3/klines?symbol=${s}&interval=${iv}&limit=160`,`https://api.binance.com/api/v3/klines?symbol=${s}&interval=${iv}&limit=160`]){
+    try{const r=await fetch(u);if(!r.ok)continue;const d=await r.json();if(Array.isArray(d)&&d.length>20)return getBias(d.map(k=>({high:+k[2],low:+k[3],close:+k[4]})));}catch(e){}
+  }return null;
+}
+async function runFractal(){
+  const s=curSym(),t=curTf(),[ht,mt]=chain(t);
+  const [lb,hb,mb]=await Promise.all([fB(s,t),fB(s,ht),fB(s,mt)]);
+  if(!lb||!hb||!mb)return;
+  const box=(tag,iv,b)=>`<div class="tf-card ${b==='bull'?'up':'dn'}"><div class="lbl">${tag} (${iv})</div><div class="val">${b==='bull'?'BULLISH ↑':'BEARISH ↓'}</div></div>`;
+  mtfEl.innerHTML=box('MACRO',mt,mb)+box('HTF',ht,hb)+box('LTF',t,lb);
+  if(mb===hb&&lb===hb){fracEl.className='frac-bar '+(hb==='bull'?'ok':'dn');fracEl.textContent=`3-TF ALIGNED: ${mt} → ${ht} → ${t} sab ${hb.toUpperCase()} hain.`;}
+  else if(mb===hb&&lb!==hb){fracEl.className='frac-bar';fracEl.textContent=`PULLBACK / TRAP ALERT: ${mt}/${ht} ${hb.toUpperCase()} hain par ${t} counter-trend hai — CHoCH/MSS ke baad entry lo.`;}
+  else{fracEl.className='frac-bar';fracEl.textContent=`FRACTAL CONFLICT: ${mt} (${mb.toUpperCase()}) vs ${ht} (${hb.toUpperCase()}) — trap risk zyada hai.`;}
+}
+setTimeout(runFractal,900);
+document.querySelectorAll('[data-sym],[data-tf],#goSym,#refBtn').forEach(el=>el.addEventListener('click',()=>setTimeout(runFractal,400)));
+})();
+</script>
+
 </body>
 </html>
