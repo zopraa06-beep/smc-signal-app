@@ -748,6 +748,191 @@ setTimeout(runBias,1500);
 document.querySelectorAll('[data-sym],[data-tf],#goSym,#refBtn').forEach(el=>el.addEventListener('click',()=>setTimeout(runBias,600)));
 })();
 </script>
+<style>
+.l10-card{background:var(--card);border:1px solid var(--bd);border-radius:14px;padding:11px;margin-top:2px}
+.l10-head{display:flex;justify-content:space-between;align-items:center;gap:6px;flex-wrap:wrap;margin-bottom:8px}
+.l10-title{font-weight:800;font-size:13px}
+.l10-badge{font-size:11px;font-weight:800;padding:3px 9px;border-radius:999px;background:var(--sub);border:1px solid var(--bd);color:var(--tx)}
+.l10-badge.live{background:var(--bbg);border-color:var(--bbd);color:var(--bull)}
+.l10-badge.off{background:#FFFBEB;border-color:#FCD34D;color:#B45309}
+[data-theme="dark"] .l10-badge.off{background:rgba(245,158,11,.14);border-color:rgba(251,191,36,.35);color:#FBBF24}
+.l10-grid{display:grid;grid-template-columns:repeat(2,1fr);gap:7px}
+@media(min-width:560px){.l10-grid{grid-template-columns:repeat(3,1fr)}}
+.l10-b{background:var(--sub);border:1px solid var(--bd);border-radius:10px;padding:7px 9px}
+.l10-b.up{background:var(--bbg);border-color:var(--bbd);color:var(--bull)}
+.l10-b.dn{background:var(--rbg);border-color:var(--rbd);color:var(--bear)}
+.l10-sub{font-size:10.5px;color:var(--mu);font-weight:600;margin-top:2px;line-height:1.35}
+.l10-sd{display:grid;grid-template-columns:repeat(4,1fr);gap:5px;margin-top:7px}
+.l10-sdi{background:var(--sub);border:1px solid var(--bd);border-radius:8px;padding:5px 6px;text-align:center;font-size:11px;font-weight:700;font-variant-numeric:tabular-nums}
+.l10-msg{margin-top:8px;padding:8px 10px;border-radius:10px;font-size:12px;font-weight:700;background:#EFF6FF;border:1px solid #BFDBFE;color:#1D4ED8;line-height:1.4}
+[data-theme="dark"] .l10-msg{background:rgba(59,130,246,.14);border-color:rgba(96,165,250,.35);color:#60A5FA}
+</style>
+<script>
+(()=>{
+const target=document.getElementById('chkList')?.closest('.card');
+if(!target)return;
+const box=document.createElement('div');
+box.className='l10-card';
+box.innerHTML=`<div class="l10-head">
+  <div class="l10-title">Lecture-10 Engine (3B's Narrative • Killzones • CBDR • OTE)</div>
+  <span class="l10-badge off" id="l10KZ">KZ: Checking...</span>
+</div>
+<div class="l10-grid">
+  <div class="l10-b" id="l10B1C"><div class="lbl">B1 • Recent Action</div><div class="val" id="l10B1">—</div><div class="l10-sub" id="l10B1S">Loading...</div></div>
+  <div class="l10-b" id="l10B2C"><div class="lbl">B2 • Next Draw (Target)</div><div class="val" id="l10B2">—</div><div class="l10-sub" id="l10B2S">Loading...</div></div>
+  <div class="l10-b" id="l10B3C"><div class="lbl">B3 • Dealing Range</div><div class="val" id="l10B3">—</div><div class="l10-sub" id="l10B3S">Loading...</div></div>
+  <div class="l10-b"><div class="lbl">Asian 3:30–8:00 PM NY</div><div class="val" id="l10AP">—</div><div class="l10-sub" id="l10APS">Pre-Asian window</div></div>
+  <div class="l10-b"><div class="lbl">CBDR (14:00–20:00 NY)</div><div class="val" id="l10CB">—</div><div class="l10-sub" id="l10CBS">Range & SD projections</div></div>
+  <div class="l10-b" id="l10OTC"><div class="lbl">OTE Zone (0.618–0.79)</div><div class="val" id="l10OT">—</div><div class="l10-sub" id="l10OTS">Body-to-body Fib</div></div>
+</div>
+<div class="l10-sd" id="l10SD">
+  <div class="l10-sdi"><div class="lbl">SD1</div><div id="sd1">—</div></div>
+  <div class="l10-sdi"><div class="lbl">SD2</div><div id="sd2">—</div></div>
+  <div class="l10-sdi"><div class="lbl">OTE -0.27</div><div id="ot27">—</div></div>
+  <div class="l10-sdi"><div class="lbl">OTE -0.62</div><div id="ot62">—</div></div>
+</div>
+<div class="l10-msg" id="l10Msg">Lecture-10 Killzone, CBDR & OTE engine loading...</div>`;
+target.before(box);
+
+const $=id=>document.getElementById(id);
+const curSym=()=>{const a=document.querySelector('[data-sym].active');if(a)return a.dataset.sym;const v=($('customSym')?.value||'').trim().toUpperCase();return v?(v.endsWith('USDT')?v:v+'USDT'):'BTCUSDT';};
+const curTf=()=>document.querySelector('[data-tf].active')?.dataset.tf||'15m';
+const dec=p=>p>=100?2:p>=1?4:6;
+const fmt=n=>n==null?'—':'$'+Number(n).toLocaleString('en-US',{minimumFractionDigits:dec(n),maximumFractionDigits:dec(n)});
+
+// Live Killzone Check (UTC-4 NY reference as taught in Lecture-10)
+function checkKillzone(){
+  const now=new Date();
+  const nyMs=now.getTime()-(4*3600*1000);
+  const ny=new Date(nyMs);
+  const h=ny.getUTCHours(), m=ny.getUTCMinutes(), hm=h*60+m;
+  const nyStr=`${String(h).padStart(2,'0')}:${String(m).padStart(2,'0')} NY`;
+
+  let name='DEAD ZONE', active=false;
+  if(hm>=20*60){name='ASIAN KILLZONE';active=true;}
+  else if(hm>=2*60&&hm<5*60){name='LONDON KILLZONE';active=true;}
+  else if(hm>=10*60&&hm<12*60){name='NY + LONDON CLOSE';active=true;}
+  else if(hm>=7*60&&hm<12*60){name='NEW YORK KILLZONE';active=true;}
+  else if(hm>=14*60&&hm<20*60){name='CBDR BUILD WINDOW';active=false;}
+
+  const el=$('l10KZ');
+  if(el){
+    el.className='l10-badge '+(active?'live':'off');
+    el.textContent=`${name} • ${nyStr}`;
+  }
+  return {name,active,nyStr};
+}
+
+async function fK(s,iv,lim){
+  for(const u of [`https://data-api.binance.vision/api/v3/klines?symbol=${s}&interval=${iv}&limit=${lim}`,`https://api.binance.com/api/v3/klines?symbol=${s}&interval=${iv}&limit=${lim}`]){
+    try{const r=await fetch(u);if(!r.ok)continue;const d=await r.json();if(Array.isArray(d)&&d.length>20)return d.map(k=>({t:+k[0],o:+k[1],h:+k[2],l:+k[3],c:+k[4]}));}catch(e){}
+  }return null;
+}
+
+async function runL10(){
+  const kz=checkKillzone();
+  const s=curSym(),tf=curTf();
+  const [mBars,dBars]=await Promise.all([fK(s,'15m',200),fK(s,'1d',35)]);
+  if(!mBars||!dBars)return;
+
+  const last=mBars[mBars.length-1], cl=last.c;
+
+  // --- B3: Dealing Range on Daily (last 30 bars) ---
+  const dSlice=dBars.slice(-30);
+  const drHi=Math.max(...dSlice.map(x=>x.h)), drLo=Math.min(...dSlice.map(x=>x.l));
+  const eq=(drHi+drLo)/2;
+  const isDisc=cl<=eq;
+  $('l10B3').textContent=isDisc?'DISCOUNT':'PREMIUM';
+  $('l10B3S').textContent=`EQ ${fmt(eq)}`;
+  $('l10B3C').className='l10-b '+(isDisc?'up':'dn');
+
+  // --- B1: Recent Liquidity Sweep or FVG Tap (last 12 bars of 15m) ---
+  const prev20=mBars.slice(-35,-12);
+  const pH=Math.max(...prev20.map(x=>x.h)), pL=Math.min(...prev20.map(x=>x.l));
+  const rec=mBars.slice(-12);
+  const swHi=rec.some(x=>x.h>pH&&x.c<pH), swLo=rec.some(x=>x.l<pL&&x.c>pL);
+  const b1Dir=swLo?'BULL':swHi?'BEAR':(cl>=mBars[mBars.length-12].c?'BULL':'BEAR');
+  $('l10B1').textContent=swLo?'SSL SWEPT':swHi?'BSL SWEPT':(b1Dir==='BULL'?'PUSH UP':'PUSH DN');
+  $('l10B1S').textContent=swLo?'Reversal likely UP':swHi?'Reversal likely DN':'No fresh sweep yet';
+  $('l10B1C').className='l10-b '+(b1Dir==='BULL'?'up':'dn');
+
+  // --- B2: Next Draw on Liquidity (PDH/PDL or DR High/Low) ---
+  const prevDay=dBars[dBars.length-2];
+  const pdh=prevDay.h, pdl=prevDay.l;
+  const b2Bull=(b1Dir==='BULL'&&isDisc)||swLo;
+  const nextTarget=b2Bull?(pdh>cl?pdh:drHi):(pdl<cl?pdl:drLo);
+  $('l10B2').textContent=fmt(nextTarget);
+  $('l10B2S').textContent=b2Bull?'Draw: BSL / PDH ↑':'Draw: SSL / PDL ↓';
+  $('l10B2C').className='l10-b '+(b2Bull?'up':'dn');
+
+  // --- CBDR (14:00–20:00 NY) & Pre-Asian (15:30–20:00 NY) on 15m bars ---
+  const cbBars=[], preAsianBars=[];
+  mBars.slice(-110).forEach(b=>{
+    const ny=new Date(b.t-4*3600*1000);
+    const hm=ny.getUTCHours()*60+ny.getUTCMinutes();
+    if(hm>=14*60&&hm<20*60)cbBars.push(b);
+    if(hm>=15*60+30&&hm<20*60)preAsianBars.push(b);
+  });
+  const cbUse=cbBars.length>=4?cbBars.slice(-24):mBars.slice(-24);
+  const cbHi=Math.max(...cbUse.map(x=>x.h)), cbLo=Math.min(...cbUse.map(x=>x.l)), cbRng=cbHi-cbLo;
+  const apUse=preAsianBars.length>=3?preAsianBars.slice(-18):mBars.slice(-18);
+  const apHi=Math.max(...apUse.map(x=>x.h)), apLo=Math.min(...apUse.map(x=>x.l));
+
+  $('l10AP').textContent=`${fmt(apLo)} – ${fmt(apHi)}`;
+  $('l10APS').textContent=cl>apHi?'Above Pre-Asian':cl<apLo?'Below Pre-Asian':'Inside 3:30–8 Range';
+  $('l10CB').textContent=fmt(cbRng);
+  $('l10CBS').textContent=cbRng>0?`Lo ${fmt(cbLo)} • Hi ${fmt(cbHi)}`:'Collecting data';
+
+  // SD1 & SD2 projections in active B2 direction
+  const sd1=b2Bull?cbHi+cbRng:cbLo-cbRng;
+  const sd2=b2Bull?cbHi+cbRng*2:cbLo-cbRng*2;
+  $('sd1').textContent=fmt(sd1);
+  $('sd2').textContent=fmt(sd2);
+
+  // --- OTE (Body-to-Body Fib 0.618 - 0.705 - 0.79) on recent 40-bar 15m leg ---
+  const leg=mBars.slice(-40);
+  const bodyHigh=Math.max(...leg.map(x=>Math.max(x.o,x.c)));
+  const bodyLow=Math.min(...leg.map(x=>Math.min(x.o,x.c)));
+  const bSpan=Math.max(1e-9,bodyHigh-bodyLow);
+  let ote618,ote705,ote79,t27,t62,inOte=false;
+  if(b2Bull){
+    ote618=bodyHigh-bSpan*0.618;
+    ote705=bodyHigh-bSpan*0.705;
+    ote79=bodyHigh-bSpan*0.79;
+    t27=bodyHigh+bSpan*0.27;
+    t62=bodyHigh+bSpan*0.62;
+    inOte=cl<=ote618&&cl>=ote79;
+  }else{
+    ote618=bodyLow+bSpan*0.618;
+    ote705=bodyLow+bSpan*0.705;
+    ote79=bodyLow+bSpan*0.79;
+    t27=bodyLow-bSpan*0.27;
+    t62=bodyLow-bSpan*0.62;
+    inOte=cl>=ote618&&cl<=ote79;
+  }
+  $('l10OT').textContent=inOte?'IN OTE ZONE ✓':fmt(ote705);
+  $('l10OTS').textContent=`0.618 ${fmt(ote618)} • 0.79 ${fmt(ote79)}`;
+  $('l10OTC').className='l10-b '+(inOte?'up':'');
+  $('ot27').textContent=fmt(t27);
+  $('ot62').textContent=fmt(t62);
+
+  // Final High-Probability Narrative Verdict
+  const msg=$('l10Msg');
+  if(kz.active&&inOte){
+    msg.textContent=`HIGH-PROBABILITY WINDOW: ${kz.name} active + price OTE (0.618–0.79) zone mein hai. Direction: ${b2Bull?'BUY':'SELL'} → Draw: ${fmt(nextTarget)} (SD1: ${fmt(sd1)}).`;
+  }else if(kz.active){
+    msg.textContent=`${kz.name} ACTIVE: B1=${b1Dir}, B3=${isDisc?'Discount':'Premium'}. Clean entry ke liye OTE ${fmt(ote705)} (0.618–0.79) ka wait karo.`;
+  }else{
+    msg.textContent=`${kz.name}: Dead/build window mein aggressive entry avoid karo. Bias ${b2Bull?'BULLISH':'BEARISH'} (Target ${fmt(nextTarget)}) — next Killzone ka wait karo.`;
+  }
+}
+
+checkKillzone();
+setInterval(checkKillzone,30000);
+setTimeout(runL10,1600);
+document.querySelectorAll('[data-sym],[data-tf],#goSym,#refBtn').forEach(el=>el.addEventListener('click',()=>setTimeout(runL10,650)));
+})();
+</script>
 
 </body>
 </html>
