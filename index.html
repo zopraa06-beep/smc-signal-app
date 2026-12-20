@@ -1109,6 +1109,195 @@ setTimeout(runL11,1800);
 document.querySelectorAll('[data-sym],[data-tf],#goSym,#refBtn').forEach(el=>el.addEventListener('click',()=>setTimeout(runL11,700)));
 })();
 </script>
+<style>
+.l3-card{background:var(--card);border:1.5px solid var(--bd);border-radius:15px;padding:12px;margin-top:4px}
+.l3-head{display:flex;justify-content:space-between;align-items:center;gap:6px;flex-wrap:wrap;margin-bottom:8px}
+.l3-title{font-weight:900;font-size:13.5px}
+.l3-tag{font-size:11px;font-weight:800;padding:3px 10px;border-radius:999px;background:var(--sub);border:1px solid var(--bd)}
+.l3-tag.bull{background:var(--bbg);border-color:var(--bbd);color:var(--bull)}
+.l3-tag.bear{background:var(--rbg);border-color:var(--rbd);color:var(--bear)}
+.l3-grid{display:grid;grid-template-columns:repeat(2,1fr);gap:7px}
+@media(min-width:560px){.l3-grid{grid-template-columns:repeat(4,1fr)}}
+.l3-b{background:var(--sub);border:1px solid var(--bd);border-radius:10px;padding:7px 9px}
+.l3-b.ok{border-color:var(--bbd)}
+.l3-b.warn{border-color:#FCD34D}
+.l3-sub{font-size:10.5px;color:var(--mu);font-weight:600;margin-top:2px;line-height:1.3}
+.l3-note{margin-top:8px;padding:9px 11px;border-radius:10px;font-size:12px;font-weight:700;background:var(--sub);border:1px solid var(--bd);line-height:1.4}
+</style>
+<script>
+(()=>{
+const target=document.getElementById('chkList')?.closest('.card');
+if(!target)return;
+const box=document.createElement('div');
+box.className='l3-card';
+box.innerHTML=`<div class="l3-head">
+  <div class="l3-title">Lecture-3 Mapping Engine (BOS • CHoCH • Valid IDM • Inside-Bar)</div>
+  <span class="l3-tag" id="l3Bias">REGIME: —</span>
+</div>
+<div class="l3-grid">
+  <div class="l3-b" id="l3BC"><div class="lbl">Confirmed HH / LL</div><div class="val" id="l3HL">—</div><div class="l3-sub" id="l3HLS">Needs IDM + BOS</div></div>
+  <div class="l3-b" id="l3IC"><div class="lbl">Inducement (IDM)</div><div class="val" id="l3IDM">—</div><div class="l3-sub" id="l3IDMS">Wick sweep valid</div></div>
+  <div class="l3-b" id="l3SC"><div class="lbl">BOS / CHoCH (Body)</div><div class="val" id="l3EV">—</div><div class="l3-sub" id="l3EVS">Wick = Sweep only</div></div>
+  <div class="l3-b" id="l3KC"><div class="lbl">CHoCH Anchor & Inside</div><div class="val" id="l3CH">—</div><div class="l3-sub" id="l3CHS">Filtered bars</div></div>
+</div>
+<div class="l3-note" id="l3Msg">Lecture-3 structure mapping loading...</div>`;
+target.before(box);
+
+const $=id=>document.getElementById(id);
+const curSym=()=>{const a=document.querySelector('[data-sym].active');if(a)return a.dataset.sym;const v=($('customSym')?.value||'').trim().toUpperCase();return v?(v.endsWith('USDT')?v:v+'USDT'):'BTCUSDT';};
+const curTf=()=>document.querySelector('[data-tf].active')?.dataset.tf||'15m';
+const dec=p=>p>=100?2:p>=1?4:6;
+const fmt=n=>n==null?'—':'$'+Number(n).toLocaleString('en-US',{minimumFractionDigits:dec(n),maximumFractionDigits:dec(n)});
+
+async function fK(s,iv){
+  for(const u of [`https://data-api.binance.vision/api/v3/klines?symbol=${s}&interval=${iv}&limit=220`,`https://api.binance.com/api/v3/klines?symbol=${s}&interval=${iv}&limit=220`]){
+    try{const r=await fetch(u);if(!r.ok)continue;const d=await r.json();if(Array.isArray(d)&&d.length>40)return d.map(k=>({o:+k[1],h:+k[2],l:+k[3],c:+k[4]}));}catch(e){}
+  }return null;
+}
+
+// Collapse inside bars into parent bar (Lecture-3 invalid pullback rule)
+function collapseInside(bars){
+  const out=[];let insideCount=0;
+  for(const b of bars){
+    if(out.length){
+      const p=out[out.length-1];
+      if(b.h<=p.h&&b.l>=p.l){insideCount++;continue;}
+    }
+    out.push({...b});
+  }
+  return {out,insideCount};
+}
+
+function mapL3(raw){
+  const {out:cs,insideCount}=collapseInside(raw);
+  const n=cs.length;
+  let regime='BULL', confHH=null, confHL=null, confLL=null, confLH=null;
+  let idmLevel=null, idmSwept=false, idmType='NONE';
+  let chochAnchor=null, lastEvent='WAIT', eventDetail='No body break', trapFlag=false;
+
+  // Scan last 90 collapsed bars for BOS, CHoCH (body close only) and left-side IDM
+  let runHigh=cs[Math.max(0,n-90)].h, runLow=cs[Math.max(0,n-90)].l;
+  let leftSwingLow=runLow, leftSwingHigh=runHigh;
+
+  for(let i=Math.max(2,n-90);i<n;i++){
+    const prev=cs[i-1], cur=cs[i];
+    const tookPrevLow=cur.l<prev.l, tookPrevHigh=cur.h>prev.h;
+
+    if(regime==='BULL'){
+      if(cur.h>runHigh){
+        // Nearest left-side swing low acts as IDM before confirming new HH
+        idmLevel=leftSwingLow;
+        idmType='BULL IDM';
+        runHigh=cur.h;
+      }
+      if(idmLevel!==null&&cur.l<idmLevel){
+        idmSwept=true;
+        confHH=runHigh;
+      }
+      if(confHH!==null&&cur.c>confHH){
+        lastEvent='BULL BOS';
+        eventDetail='Body close > HH';
+        confHL=leftSwingLow;
+        chochAnchor=confHL;
+        leftSwingLow=cur.l;
+      }else if(confHH!==null&&cur.h>confHH&&cur.c<=confHH){
+        lastEvent='BOS SWEEP';
+        eventDetail='Wick only (no BOS)';
+      }
+      if(chochAnchor!==null&&cur.c<chochAnchor){
+        regime='BEAR';
+        lastEvent='BEAR CHoCH';
+        eventDetail='Body close < HL';
+        confLL=cur.l;
+        idmLevel=Math.max(prev.h,cur.h);
+        idmType='BEAR IDM';
+        leftSwingHigh=idmLevel;
+      }else if(chochAnchor!==null&&cur.l<chochAnchor&&cur.c>=chochAnchor){
+        lastEvent='CHoCH SWEEP';
+        eventDetail='Wick only (no CHoCH)';
+      }
+      if(tookPrevLow&&cur.l<leftSwingLow)leftSwingLow=cur.l;
+    }else{
+      if(cur.l<runLow){
+        idmLevel=leftSwingHigh;
+        idmType='BEAR IDM';
+        runLow=cur.l;
+      }
+      if(idmLevel!==null&&cur.h>idmLevel){
+        idmSwept=true;
+        confLL=runLow;
+      }
+      if(confLL!==null&&cur.c<confLL){
+        lastEvent='BEAR BOS';
+        eventDetail='Body close < LL';
+        confLH=leftSwingHigh;
+        chochAnchor=confLH;
+        leftSwingHigh=cur.h;
+      }else if(confLL!==null&&cur.l<confLL&&cur.c>=confLL){
+        lastEvent='BOS SWEEP';
+        eventDetail='Wick only (no BOS)';
+      }
+      if(chochAnchor!==null&&cur.c>chochAnchor){
+        regime='BULL';
+        lastEvent='BULL CHoCH';
+        eventDetail='Body close > LH';
+        confHH=cur.h;
+        idmLevel=Math.min(prev.l,cur.l);
+        idmType='BULL IDM';
+        leftSwingLow=idmLevel;
+      }else if(chochAnchor!==null&&cur.h>chochAnchor&&cur.c<=chochAnchor){
+        lastEvent='CHoCH SWEEP';
+        eventDetail='Wick only (no CHoCH)';
+      }
+      if(tookPrevHigh&&cur.h>leftSwingHigh)leftSwingHigh=cur.h;
+    }
+  }
+
+  if(!idmSwept&&(lastEvent.includes('BOS')||lastEvent.includes('CHoCH')))trapFlag=true;
+  return {regime,confHH,confHL,confLL,confLH,idmLevel,idmSwept,idmType,chochAnchor,lastEvent,eventDetail,insideCount,trapFlag};
+}
+
+async function runL3(){
+  const raw=await fK(curSym(),curTf());
+  if(!raw)return;
+  const m=mapL3(raw);
+
+  const bEl=$('l3Bias');
+  bEl.textContent=`REGIME: ${m.regime}`;
+  bEl.className='l3-tag '+(m.regime==='BULL'?'bull':'bear');
+
+  $('l3HL').textContent=m.regime==='BULL'?`HH ${fmt(m.confHH)}`:`LL ${fmt(m.confLL)}`;
+  $('l3HLS').textContent=m.regime==='BULL'?`HL ${fmt(m.confHL)}`:`LH ${fmt(m.confLH)}`;
+  $('l3BC').className='l3-b '+((m.confHH||m.confLL)?'ok':'warn');
+
+  $('l3IDM').textContent=fmt(m.idmLevel)+(m.idmSwept?' ✓':'');
+  $('l3IDMS').textContent=`${m.idmType} • ${m.idmSwept?'Swept (valid)':'Pending sweep'}`;
+  $('l3IC').className='l3-b '+(m.idmSwept?'ok':'warn');
+
+  $('l3EV').textContent=m.lastEvent;
+  $('l3EVS').textContent=m.eventDetail;
+  $('l3SC').className='l3-b '+(m.lastEvent.includes('SWEEP')?'warn':'ok');
+
+  $('l3CH').textContent=fmt(m.chochAnchor);
+  $('l3CHS').textContent=`Inside filtered: ${m.insideCount}`;
+  $('l3KC').className='l3-b '+(m.trapFlag?'warn':'ok');
+
+  const msg=$('l3Msg');
+  if(m.lastEvent.includes('SWEEP')){
+    msg.textContent=`LIQUIDITY SWEEP ALERT: ${m.lastEvent} hua hai (body close nahi). Break mat maano — reversal/POI reaction dekho.`;
+  }else if(m.trapFlag){
+    msg.textContent=`STRUCTURE WARNING: Clean IDM sweep ke bina ${m.lastEvent} aaya hai — trap/reset risk zyada hai, confirmation ka wait karo.`;
+  }else if(m.idmSwept){
+    msg.textContent=`VALID ${m.regime} STRUCTURE: Left-side IDM swept (${fmt(m.idmLevel)}), CHoCH anchor ${fmt(m.chochAnchor)} safe hai. Ab POI/OTE mein entry dekho.`;
+  }else{
+    msg.textContent=`PENDING IDM: ${m.regime} leg mein ${fmt(m.idmLevel)} sweep ka wait karo taaki HH/LL confirm ho.`;
+  }
+}
+
+setTimeout(runL3,1950);
+document.querySelectorAll('[data-sym],[data-tf],#goSym,#refBtn').forEach(el=>el.addEventListener('click',()=>setTimeout(runL3,750)));
+})();
+</script>
 
 </body>
 </html>
