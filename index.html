@@ -1551,6 +1551,70 @@ setTimeout(gateSignal,2600);
 setInterval(gateSignal,4000);
 })();
 </script>
+<script>
+(()=>{
+const parseNum=t=>{const n=Number(String(t||'').replace(/[^0-9.]/g,''));return Number.isFinite(n)&&n>0?n:null;};
+const txt=id=>(document.getElementById(id)?.textContent||'').trim();
+
+function enforceInvalidationAndGate(){
+  const title=document.getElementById('sigTitle');
+  const card=document.getElementById('sigCard');
+  const sub=document.getElementById('sigSub');
+  const stTxt=txt('st');
+  const priceMatch=stTxt.match(/\$([0-9,]+(?:\.[0-9]+)?)/);
+  const price=priceMatch?parseNum(priceMatch[1]):null;
+
+  const vEnt=document.getElementById('vEnt');
+  const vSL=document.getElementById('vSL');
+  const vTP=document.getElementById('vTP');
+  const vRR=document.getElementById('vRR');
+  const slVal=parseNum(vSL?.textContent);
+
+  if(!title||!card||price==null)return;
+  const rawTitle=title.textContent.toUpperCase();
+  const isBuy=rawTitle.includes('BUY');
+  const isSell=rawTitle.includes('SELL');
+  if(!isBuy&&!isSell)return;
+
+  // 1. Hard SL Invalidation check
+  const slHit=(isBuy&&slVal!=null&&price<=slVal)||(isSell&&slVal!=null&&price>=slVal);
+  if(slHit){
+    title.textContent='SL HIT • INVALIDATED';
+    title.className='sig-title sell-tx';
+    card.className='sig sig-sell';
+    if(vEnt)vEnt.textContent='—';
+    if(vSL)vSL.textContent='—';
+    if(vTP)vTP.textContent='—';
+    if(vRR)vRR.textContent='—';
+    if(sub)sub.textContent=`Previous ${isBuy?'BUY':'SELL'} SL ($${slVal.toLocaleString()}) breached — waiting for fresh sweep & MSS.`;
+    return;
+  }
+
+  // 2. Hard L2-L11 Confluence Gate
+  const verdict=txt('masterVerdict');
+  if(!verdict.includes('Pillars:'))return;
+  const pillars=Number((verdict.match(/Pillars:\s*(\d+)\s*\/\s*4/)||[])[1]||0);
+  const deadZone=verdict.includes('DEAD ZONE');
+  const mixed=verdict.includes('BIAS: MIXED');
+  const carryTxt=txt('carryEngine').toUpperCase();
+  const oppositeCarry=(isBuy&&carryTxt.includes('SELL ARROW'))||(isSell&&carryTxt.includes('BUY ARROW'));
+
+  if(pillars<3||deadZone||mixed||oppositeCarry){
+    title.textContent='WAIT / FILTERED';
+    title.className='sig-title wait-tx';
+    card.className='sig';
+    if(vEnt)vEnt.textContent='—';
+    if(vSL)vSL.textContent='—';
+    if(vTP)vTP.textContent='—';
+    if(vRR)vRR.textContent='—';
+    if(sub)sub.textContent=`Filtered: P=${pillars}/4${deadZone?' • DEAD ZONE':''}${mixed?' • MIXED BIAS':''}${oppositeCarry?' • CARRY CONFLICT':''}.`;
+  }
+}
+
+setTimeout(enforceInvalidationAndGate,1800);
+setInterval(enforceInvalidationAndGate,2500);
+})();
+</script>
 
 </body>
 </html>
