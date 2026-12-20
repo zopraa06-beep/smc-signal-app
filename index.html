@@ -346,7 +346,8 @@ function connectWS(){
       series.update(bar);
       if(candles.length&&candles[candles.length-1].time===bar.time)candles[candles.length-1]=bar;
       else{candles.push(bar);if(candles.length>1000)candles.shift();}
-      updateUI('LIVE');
+      if(k.x) updateUI('LIVE');
+      
     };
   }catch(e){}
 }
