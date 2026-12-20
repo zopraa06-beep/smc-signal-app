@@ -1298,6 +1298,75 @@ setTimeout(runL3,1950);
 document.querySelectorAll('[data-sym],[data-tf],#goSym,#refBtn').forEach(el=>el.addEventListener('click',()=>setTimeout(runL3,750)));
 })();
 </script>
+<style>
+.liq-card,.poi-card,.bias-card,.l10-card,.l11-card,.l3-card,.mtf-box,.frac-bar{display:none!important}
+.master-line{margin-top:7px;padding:7px 10px;border-radius:10px;background:var(--card);border:1px solid var(--bd);font-size:11.5px;font-weight:700;color:var(--tx);line-height:1.4}
+.master-line.ok{border-color:var(--bbd);color:var(--bull)}
+.master-line.warn{border-color:#FCD34D;color:#B45309}
+[data-theme="dark"] .master-line.warn{color:#FBBF24}
+</style>
+<script>
+(()=>{
+const sigCard=document.getElementById('sigCard');
+if(!sigCard)return;
+const mLine=document.createElement('div');
+mLine.className='master-line';
+mLine.id='masterVerdict';
+mLine.textContent='Master Confluence: Syncing L2–L11 engines...';
+sigCard.appendChild(mLine);
+
+const txt=id=>(document.getElementById(id)?.textContent||'').trim();
+
+function syncMaster(){
+  const pSc=txt('l11Sc');
+  const kz=txt('l10KZ');
+  const ot=txt('l10OT');
+  const bMsg=txt('bMsg');
+  const l3Bias=txt('l3Bias');
+  const sigTitle=txt('sigTitle');
+  const sigSub=document.getElementById('sigSub');
+
+  const pillars=Number((pSc.match(/(\d+)\s*\/\s*4/)||[])[1]||0);
+  const inKz=kz&&!kz.includes('DEAD ZONE')&&!kz.includes('Checking');
+  const inOte=ot.includes('IN OTE');
+  const biasBull=bMsg.includes('STRONG BULLISH');
+  const biasBear=bMsg.includes('STRONG BEARISH');
+
+  let tier='LOW / WAIT',cls='warn';
+  if(pillars>=3&&inKz&&(biasBull||biasBear)){tier='A+ HIGH-PROBABILITY';cls='ok';}
+  else if(pillars>=3||(inKz&&inOte)){tier='A-GRADE WATCH';cls='ok';}
+
+  const parts=[];
+  if(l3Bias&&l3Bias!=='REGIME: —')parts.push(l3Bias);
+  if(pSc)parts.push(pSc);
+  if(kz)parts.push(kz.split('•')[0].trim());
+  if(inOte)parts.push('OTE ACTIVE');
+  if(biasBull)parts.push('BIAS: BULL');
+  else if(biasBear)parts.push('BIAS: BEAR');
+  else parts.push('BIAS: MIXED');
+
+  mLine.className='master-line '+cls;
+  mLine.textContent=`[${tier}] ${parts.join(' • ')}`;
+
+  if(sigSub&&!sigSub.dataset.base){
+    sigSub.dataset.base=sigSub.textContent;
+  }
+  if(sigSub){
+    const base=sigSub.dataset.base||sigSub.textContent;
+    const note=tier==='A+ HIGH-PROBABILITY'
+      ?'All layers aligned — crisp entry window.'
+      :sigTitle.includes('WAIT')
+        ?'Background L2–L11 filters waiting for full confluence.'
+        :base;
+    sigSub.textContent=`${note} (${pillars}/4 pillars${inKz?', KZ ON':''}${inOte?', OTE ON':''})`;
+  }
+}
+
+setTimeout(syncMaster,2300);
+setInterval(syncMaster,5000);
+document.querySelectorAll('[data-sym],[data-tf],#goSym,#refBtn').forEach(el=>el.addEventListener('click',()=>setTimeout(syncMaster,1200)));
+})();
+</script>
 
 </body>
 </html>
