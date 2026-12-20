@@ -462,6 +462,86 @@ setTimeout(runFractal,900);
 document.querySelectorAll('[data-sym],[data-tf],#goSym,#refBtn').forEach(el=>el.addEventListener('click',()=>setTimeout(runFractal,400)));
 })();
 </script>
+<style>
+.liq-card{background:var(--card);border:1px solid var(--bd);border-radius:14px;padding:11px;margin-top:2px}
+.liq-grid{display:grid;grid-template-columns:repeat(2,1fr);gap:7px;margin-top:8px}
+@media(min-width:560px){.liq-grid{grid-template-columns:repeat(4,1fr)}}
+.liq-b{background:var(--sub);border:1px solid var(--bd);border-radius:10px;padding:7px 9px}
+.liq-msg{margin-top:8px;padding:8px 10px;border-radius:10px;font-size:12px;font-weight:700;background:#EFF6FF;border:1px solid #BFDBFE;color:#1D4ED8}
+[data-theme="dark"] .liq-msg{background:rgba(59,130,246,.14);border-color:rgba(96,165,250,.35);color:#60A5FA}
+</style>
+<script>
+(()=>{
+const list=document.getElementById('chkList')?.closest('.card');
+if(!list)return;
+const box=document.createElement('div');
+box.className='liq-card';
+box.innerHTML=`<div style="font-weight:800;font-size:13px">Lecture-5 Liquidity Engine (PDH/PDL & IFC)</div>
+<div class="liq-grid">
+  <div class="liq-b"><div class="lbl">Prev Day High (PDH)</div><div class="val" id="lqPDH">—</div></div>
+  <div class="liq-b"><div class="lbl">Prev Day Low (PDL)</div><div class="val" id="lqPDL">—</div></div>
+  <div class="liq-b"><div class="lbl">BOS/CHoCH Sweep</div><div class="val" id="lqIFC">—</div></div>
+  <div class="liq-b"><div class="lbl">EQH / EQL Magnet</div><div class="val" id="lqEQ">—</div></div>
+</div>
+<div class="liq-msg" id="lqMsg">Liquidity levels loading...</div>`;
+list.before(box);
+
+const $=id=>document.getElementById(id);
+const curSym=()=>{const a=document.querySelector('[data-sym].active');if(a)return a.dataset.sym;const v=($('customSym')?.value||'').trim().toUpperCase();return v?(v.endsWith('USDT')?v:v+'USDT'):'BTCUSDT';};
+const curTf=()=>document.querySelector('[data-tf].active')?.dataset.tf||'15m';
+const dec=p=>p>=100?2:p>=1?4:6;
+const fmt=n=>n==null?'—':'$'+Number(n).toLocaleString('en-US',{minimumFractionDigits:dec(n),maximumFractionDigits:dec(n)});
+
+async function fJ(u){try{const r=await fetch(u);if(!r.ok)return null;const d=await r.json();return Array.isArray(d)&&d.length?d:null;}catch(e){return null;}}
+async function fetchK(s,iv,lim){
+  return await fJ(`https://data-api.binance.vision/api/v3/klines?symbol=${s}&interval=${iv}&limit=${lim}`)
+      || await fJ(`https://api.binance.com/api/v3/klines?symbol=${s}&interval=${iv}&limit=${lim}`);
+}
+
+async function runLiq(){
+  const s=curSym(),tf=curTf();
+  const [dBars,bars]=await Promise.all([fetchK(s,'1d',5),fetchK(s,tf,120)]);
+  if(!dBars||dBars.length<2||!bars||bars.length<25)return;
+
+  const prev=dBars[dBars.length-2],today=dBars[dBars.length-1];
+  const pdh=+prev[2],pdl=+prev[3],tH=+today[2],tL=+today[3],cl=+bars[bars.length-1][4];
+  const pdhSw=tH>pdh&&cl<pdh, pdlSw=tL<pdl&&cl>pdl;
+
+  // Daily trend (simple close vs prev close)
+  const dTrend=dBars.length>=3&&+prev[4]>=+dBars[dBars.length-3][4]?'BULL':'BEAR';
+
+  // Detect IFC (wick sweep of recent 20-bar high/low without body close)
+  const rec=bars.slice(-22,-2);
+  const rH=Math.max(...rec.map(k=>+k[2])),rL=Math.min(...rec.map(k=>+k[3]));
+  const last=bars[bars.length-1],lH=+last[2],lL=+last[3],lC=+last[4];
+  const prevBar=bars[bars.length-2];
+  let ifc='NONE';
+  if((lH>rH&&lC<rH)||(+prevBar[2]>rH&&+prevBar[4]<rH))ifc='BEAR IFC';
+  else if((lL<rL&&lC>rL)||(+prevBar[3]<rL&&+prevBar[4]>rL))ifc='BULL IFC';
+
+  // Equal Highs / Equal Lows (0.12% tolerance)
+  const tol=cl*0.0012;let eqh=null,eql=null;
+  const highs=bars.slice(-60).map(k=>+k[2]),lows=bars.slice(-60).map(k=>+k[3]);
+  for(let i=0;i<highs.length;i++)for(let j=i+4;j<highs.length;j++){if(Math.abs(highs[i]-highs[j])<=tol){eqh=(highs[i]+highs[j])/2;}}
+  for(let i=0;i<lows.length;i++)for(let j=i+4;j<lows.length;j++){if(Math.abs(lows[i]-lows[j])<=tol){eql=(lows[i]+lows[j])/2;}}
+
+  $('lqPDH').textContent=fmt(pdh)+(pdhSw?' ⚡':'');
+  $('lqPDL').textContent=fmt(pdl)+(pdlSw?' ⚡':'');
+  $('lqIFC').textContent=ifc;
+  $('lqEQ').textContent=eqh?`EQH ${fmt(eqh)}`:eql?`EQL ${fmt(eql)}`:'NONE';
+
+  let msg=`Daily Trend: ${dTrend}. `;
+  if(pdlSw&&dTrend==='BULL')msg+='PDL swept WITH trend — 1st swing CHoCH dekho, full target PDH.';
+  else if(pdhSw&&dTrend==='BEAR')msg+='PDH swept WITH trend — 1st swing CHoCH dekho, full target PDL.';
+  else if(pdhSw||pdlSw)msg+='Counter-trend PDH/PDL sweep — target sirf nearest OB/FVG rakho.';
+  else msg+='Abhi PDH/PDL sweep pending hai. Body close ke bina BOS/CHoCH mat maano.';
+  $('lqMsg').textContent=msg;
+}
+
+setTimeout(runLiq,1100);
+document.querySelectorAll('[data-sym],[data-tf],#goSym,#refBtn').forEach(el=>el.addEventListener('click',()=>setTimeout(runLiq,450)));
+})();
+</script>
 
 </body>
 </html>
