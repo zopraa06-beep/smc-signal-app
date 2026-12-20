@@ -1367,6 +1367,158 @@ setInterval(syncMaster,5000);
 document.querySelectorAll('[data-sym],[data-tf],#goSym,#refBtn').forEach(el=>el.addEventListener('click',()=>setTimeout(syncMaster,1200)));
 })();
 </script>
+<style>
+.carry-box{margin-top:8px;border:1.5px solid var(--bd);border-radius:13px;padding:10px 11px;background:var(--card)}
+.carry-top{display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap}
+.carry-badge{font-size:11px;font-weight:900;padding:3px 9px;border-radius:999px;border:1px solid var(--bd);background:var(--sub)}
+.carry-badge.buy{background:var(--bbg);border-color:var(--bbd);color:var(--bull)}
+.carry-badge.sell{background:var(--rbg);border-color:var(--rbd);color:var(--bear)}
+.carry-badge.scan{background:#FFFBEB;border-color:#FCD34D;color:#B45309}
+[data-theme="dark"] .carry-badge.scan{background:rgba(245,158,11,.14);border-color:rgba(251,191,36,.35);color:#FBBF24}
+.carry-grid{display:grid;grid-template-columns:repeat(4,1fr);gap:6px;margin-top:8px}
+@media(max-width:540px){.carry-grid{grid-template-columns:repeat(2,1fr)}}
+.carry-cell{background:var(--sub);border:1px solid var(--bd);border-radius:9px;padding:6px 8px}
+.carry-meta{margin-top:7px;font-size:11.5px;font-weight:700;color:var(--mu);line-height:1.35}
+</style>
+<script>
+(()=>{
+const sigCard=document.getElementById('sigCard');
+if(!sigCard)return;
+
+const wrap=document.createElement('div');
+wrap.className='carry-box';
+wrap.id='carryEngine';
+wrap.innerHTML=`<div class="carry-top">
+  <div style="font-weight:900;font-size:12.5px">CARRY v1 SIGNAL ENGINE (Arrow • MTF Verify • OB Backup)</div>
+  <span class="carry-badge scan" id="cBadge">SCANNING</span>
+</div>
+<div class="carry-grid">
+  <div class="carry-cell"><div class="lbl">Arrow Signal</div><div class="val" id="cDir">WAIT</div></div>
+  <div class="carry-cell"><div class="lbl">Entry / SL</div><div class="val" id="cESL">—</div></div>
+  <div class="carry-cell"><div class="lbl">Realistic TP</div><div class="val" id="cTP">—</div></div>
+  <div class="carry-cell"><div class="lbl">Backup Quality</div><div class="val" id="cBak">—</div></div>
+</div>
+<div class="carry-meta" id="cMeta">Scanning LTF/HTF structure, inside-bar OB & killzone...</div>`;
+sigCard.after(wrap);
+
+const $=id=>document.getElementById(id);
+const curSym=()=>{const a=document.querySelector('[data-sym].active');if(a)return a.dataset.sym;const v=($('customSym')?.value||'').trim().toUpperCase();return v?(v.endsWith('USDT')?v:v+'USDT'):'BTCUSDT';};
+const curTf=()=>document.querySelector('[data-tf].active')?.dataset.tf||'15m';
+const htfOf=t=>t==='1m'?'5m':t==='5m'?'15m':t==='15m'?'1h':t==='1h'?'4h':'1d';
+const dec=p=>p>=100?2:p>=1?4:6;
+const fmt=n=>n==null?'—':'$'+Number(n).toLocaleString('en-US',{minimumFractionDigits:dec(n),maximumFractionDigits:dec(n)});
+
+async function fK(s,iv,lim){
+  for(const u of [`https://data-api.binance.vision/api/v3/klines?symbol=${s}&interval=${iv}&limit=${lim}`,`https://api.binance.com/api/v3/klines?symbol=${s}&interval=${iv}&limit=${lim}`]){
+    try{const r=await fetch(u);if(!r.ok)continue;const d=await r.json();if(Array.isArray(d)&&d.length>25)return d.map(k=>({o:+k[1],h:+k[2],l:+k[3],c:+k[4]}));}catch(e){}
+  }return null;
+}
+
+function getBias(cs){
+  const n=cs.length;
+  const hi=Math.max(...cs.slice(-35,-1).map(x=>x.h));
+  const lo=Math.min(...cs.slice(-35,-1).map(x=>x.l));
+  const cl=cs[n-1].c;
+  if(cl>(hi+lo)/2&&cs[n-1].c>=cs[n-6].c)return 'BULL';
+  if(cl<(hi+lo)/2&&cs[n-1].c<=cs[n-6].c)return 'BEAR';
+  return 'RANGE';
+}
+
+function checkBackupOB(cs,bull){
+  const n=cs.length;
+  for(let i=n-3;i>=Math.max(2,n-20);i--){
+    const prev=cs[i-1],cur=cs[i],nxt=cs[i+1];
+    const isInside=cur.h<=prev.h&&cur.l>=prev.l;
+    if(bull&&cur.c<cur.o&&nxt.c>cur.h){
+      return {ok:true,weak:isInside,lvl:cur.l,label:isInside?'WEAK OB (INSIDE)':'STRONG OB'};
+    }
+    if(!bull&&cur.c>cur.o&&nxt.c<cur.l){
+      return {ok:true,weak:isInside,lvl:cur.h,label:isInside?'WEAK OB (INSIDE)':'STRONG OB'};
+    }
+  }
+  return {ok:false,weak:true,lvl:null,label:'NO BACKUP'};
+}
+
+function inKillzone(){
+  const now=new Date();
+  const ny=new Date(now.getTime()-4*3600*1000);
+  const hm=ny.getUTCHours()*60+ny.getUTCMinutes();
+  if(hm>=20*60)return 'ASIAN KZ';
+  if(hm>=2*60&&hm<5*60)return 'LONDON KZ';
+  if(hm>=7*60&&hm<12*60)return 'NY KZ';
+  return 'OFF-KZ';
+}
+
+async function runCarry(){
+  const s=curSym(),t=curTf(),ht=htfOf(t);
+  const [lb,hb]=await Promise.all([fK(s,t,120),fK(s,ht,100)]);
+  if(!lb||!hb)return;
+
+  const lBias=getBias(lb),hBias=getBias(hb);
+  const last=lb[lb.length-1],prev=lb[lb.length-2];
+  const kz=inKillzone();
+
+  // Range/chop check
+  const seg=lb.slice(-16);
+  const rng=(Math.max(...seg.map(x=>x.h))-Math.min(...seg.map(x=>x.l)))/Math.max(1e-9,last.c);
+  const isChop=rng<0.0045;
+
+  // Pullback / reversal trigger (Carry v1 style)
+  const bullSweep=last.l<prev.l&&last.c>prev.l&&last.c>last.o;
+  const bearSweep=last.h>prev.h&&last.c<prev.h&&last.c<last.o;
+  const bullCont=hBias==='BULL'&&lBias==='BULL'&&last.c>prev.h;
+  const bearCont=hBias==='BEAR'&&lBias==='BEAR'&&last.c<prev.l;
+
+  const badge=$('cBadge'),cDir=$('cDir'),cESL=$('cESL'),cTP=$('cTP'),cBak=$('cBak'),cMeta=$('cMeta');
+
+  if(isChop){
+    badge.className='carry-badge scan';badge.textContent='CHOP / NO TRADE';
+    cDir.textContent='SIDEWAYS';cESL.textContent='—';cTP.textContent='—';cBak.textContent='LOW VOL';
+    cMeta.textContent=`${kz} • Market range mein hai (Carry v1 rule: sideways mein trade skip karo).`;
+    return;
+  }
+
+  if((bullSweep&&hBias!=='BEAR')||bullCont){
+    const bak=checkBackupOB(lb,true);
+    const entry=last.c;
+    const sl=bak.lvl?Math.min(last.l,bak.lvl*0.998):last.l*0.996;
+    const risk=Math.max(1e-9,entry-sl);
+    const tp=entry+risk*(bak.weak?2:3.5);
+    badge.className='carry-badge buy';badge.textContent='▲ BUY ARROW';
+    cDir.textContent='BUY (LONG)';
+    cESL.textContent=`${fmt(entry)} / ${fmt(sl)}`;
+    cTP.textContent=fmt(tp);
+    cBak.textContent=bak.label;
+    cMeta.textContent=`${kz} • HTF ${hBias} • ${bullCont?'Continuation':'Pullback'} verified (${bak.weak?'Weak OB: realistic TP':'Strong OB backup'}).`;
+    return;
+  }
+
+  if((bearSweep&&hBias!=='BULL')||bearCont){
+    const bak=checkBackupOB(lb,false);
+    const entry=last.c;
+    const sl=bak.lvl?Math.max(last.h,bak.lvl*1.002):last.h*1.004;
+    const risk=Math.max(1e-9,sl-entry);
+    const tp=Math.max(0,entry-risk*(bak.weak?2:3.5));
+    badge.className='carry-badge sell';badge.textContent='▼ SELL ARROW';
+    cDir.textContent='SELL (SHORT)';
+    cESL.textContent=`${fmt(entry)} / ${fmt(sl)}`;
+    cTP.textContent=fmt(tp);
+    cBak.textContent=bak.label;
+    cMeta.textContent=`${kz} • HTF ${hBias} • ${bearCont?'Continuation':'Pullback'} verified (${bak.weak?'Weak OB: realistic TP':'Strong OB backup'}).`;
+    return;
+  }
+
+  badge.className='carry-badge scan';badge.textContent='SCANNING / VERIFY';
+  cDir.textContent=`NEXT ${hBias==='BULL'?'BUY':'SELL'}`;
+  cESL.textContent='VERIFYING';cTP.textContent='—';cBak.textContent=hBias+' HTF';
+  cMeta.textContent=`${kz} • LTF (${t}) ${lBias} vs HTF (${ht}) ${hBias} — MTF confirmation/sweep ka wait.`;
+}
+
+setTimeout(runCarry,1400);
+setInterval(runCarry,15000);
+document.querySelectorAll('[data-sym],[data-tf],#goSym,#refBtn').forEach(el=>el.addEventListener('click',()=>setTimeout(runCarry,600)));
+})();
+</script>
 
 </body>
 </html>
