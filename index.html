@@ -1519,6 +1519,38 @@ setInterval(runCarry,15000);
 document.querySelectorAll('[data-sym],[data-tf],#goSym,#refBtn').forEach(el=>el.addEventListener('click',()=>setTimeout(runCarry,600)));
 })();
 </script>
+<script>
+(()=>{
+const txt=id=>(document.getElementById(id)?.textContent||'').trim();
+function gateSignal(){
+  const title=document.getElementById('sigTitle');
+  const card=document.getElementById('sigCard');
+  const sub=document.getElementById('sigSub');
+  const verdict=txt('masterVerdict');
+  const poi=txt('pDisp');
+  const hasPoi=document.body.innerText.includes('OB + FVG')||document.body.innerText.includes('BPR');
+  if(!title||!card||!verdict.includes('Pillars:'))return;
+
+  const isBuy=title.textContent.includes('BUY');
+  const isSell=title.textContent.includes('SELL');
+  if(!isBuy&&!isSell)return;
+
+  const pillars=Number((verdict.match(/Pillars:\s*(\d+)\s*\/\s*4/)||[])[1]||0);
+  const deadZone=verdict.includes('DEAD ZONE');
+  const mixed=verdict.includes('BIAS: MIXED');
+  const regimeMatch=(isBuy&&verdict.includes('REGIME: BULL'))||(isSell&&verdict.includes('REGIME: BEAR'));
+
+  if(pillars<3||deadZone||mixed||!regimeMatch||!hasPoi){
+    title.textContent='WAIT / FILTERED';
+    title.className='sig-title wait-tx';
+    card.className='sig';
+    if(sub)sub.textContent=`Blocked SL-risk trade: P=${pillars}/4, ${deadZone?'DEAD ZONE, ':''}${mixed?'MIXED BIAS, ':''}${!regimeMatch?'REGIME MISMATCH, ':''}${!hasPoi?'NO POI':''}`.replace(/,\s*$/,'');
+  }
+}
+setTimeout(gateSignal,2600);
+setInterval(gateSignal,4000);
+})();
+</script>
 
 </body>
 </html>
