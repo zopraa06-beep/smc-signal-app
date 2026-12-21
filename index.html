@@ -2598,6 +2598,14 @@ setInterval(enforceInvalidationAndGate,2500);
   window.addEventListener('resize', renderExactPosition);
 })();
 </script>
-
+<style>
+  .tv-pos-overlay, .tv-pos-box, .tv-pos-tp, .tv-pos-sl {
+    display: none !important;
+    visibility: hidden !important;
+    opacity: 0 !important;
+    pointer-events: none !important;
+  }
+</style>
+  
 </body>
 </html>
