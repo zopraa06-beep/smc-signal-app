@@ -2210,6 +2210,48 @@ setInterval(enforceInvalidationAndGate,2500);
   setInterval(checkOpenPositions, 10000);
 })();
 </script>
+<style>
+  /* 1. Hide extra 4-box grid below chart (Protected STH/STL, MSS/CISD, POI, Inside Bars) */
+  .wrap > .grid {
+    display: none !important;
+  }
+</style>
+
+<script>
+(() => {
+  function keepOnlyOneMainSignal() {
+    // 2. Hide the duplicate "CARRY v1 SIGNAL ENGINE" card
+    document.querySelectorAll('.card').forEach(card => {
+      const txt = (card.textContent || '').toUpperCase();
+      if (txt.includes('CARRY V1 SIGNAL ENGINE') || txt.includes('ARROW • MTF VERIFY')) {
+        card.style.display = 'none';
+      }
+    });
+
+    // 3. Also hide any extra card/banner with "CARRY" or "[A-GRADE WATCH]" if outside main #sigCard
+    document.querySelectorAll('#carryEngine, .carry-card, .verdict-strip').forEach(el => {
+      if (el.id !== 'sigCard') el.style.display = 'none';
+    });
+
+    // 4. Clean up main #sigCard: if it says WAIT / FILTERED / SL HIT, keep Entry/SL/TP/RR blank (no fake 1:2.00)
+    const sigTitle = document.getElementById('sigTitle');
+    if (sigTitle) {
+      const t = sigTitle.textContent.toUpperCase();
+      const isActive = (t.includes('BUY') || t.includes('SELL')) && !t.includes('WAIT') && !t.includes('SL HIT');
+      if (!isActive) {
+        ['vEnt', 'vSL', 'vTP', 'vRR'].forEach(id => {
+          const el = document.getElementById(id);
+          if (el && el.textContent !== '—') el.textContent = '—';
+        });
+      }
+    }
+  }
+
+  keepOnlyOneMainSignal();
+  setTimeout(keepOnlyOneMainSignal, 1000);
+  setInterval(keepOnlyOneMainSignal, 1500);
+})();
+</script>
 
 </body>
 </html>
