@@ -2394,6 +2394,81 @@ setInterval(enforceInvalidationAndGate,2500);
   setInterval(drawPositionBox, 2000);
 })();
 </script>
+<style>
+  #tvChart { position: relative !important; }
+  .tv-pos-badge {
+    position: absolute;
+    left: 10px;
+    top: 10px;
+    background: var(--card, #fff);
+    color: var(--tx, #18212F);
+    border: 1px solid var(--bd, #E2E8F0);
+    border-radius: 10px;
+    padding: 5px 10px;
+    font-size: 11px;
+    font-weight: 800;
+    box-shadow: 0 2px 8px rgba(0,0,0,0.10);
+    z-index: 10;
+    pointer-events: none;
+    line-height: 1.4;
+  }
+</style>
+
+<script>
+(() => {
+  const _num = t => {
+    const m = String(t || '').replace(/,/g, '').match(/-?\d+(\.\d+)?/);
+    return m ? parseFloat(m[0]) : null;
+  };
+  const _timeStr = ts => new Date(ts).toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit', hour12: true });
+
+  function updateSignalBadge() {
+    const chartEl = document.getElementById('tvChart');
+    if (!chartEl) return;
+
+    let badge = chartEl.querySelector('.tv-pos-badge');
+    if (!badge) {
+      badge = document.createElement('div');
+      badge.className = 'tv-pos-badge';
+      chartEl.appendChild(badge);
+    }
+
+    let hist = [];
+    try { hist = JSON.parse(localStorage.getItem('smc_auto_trade_history_v1') || '[]'); } catch (e) {}
+
+    const pairRaw = (document.getElementById('pairTitle')?.textContent || 'BTC/USDT').split(' ')[0];
+    const cleanSym = pairRaw.replace('/', '').replace('.P', '').toUpperCase();
+    const sym = cleanSym.endsWith('USDT') ? cleanSym : 'BTCUSDT';
+    const tf = document.querySelector('#tfG .btn.active')?.dataset?.tf || '15m';
+
+    const titleTxt = (document.getElementById('sigTitle')?.textContent || '').toUpperCase();
+    const vEnt = _num(document.getElementById('vEnt')?.textContent);
+    const vSL = _num(document.getElementById('vSL')?.textContent);
+    const vTP = _num(document.getElementById('vTP')?.textContent);
+
+    let trade = null;
+    if ((titleTxt.includes('BUY') || titleTxt.includes('SELL')) && !titleTxt.includes('WAIT') && vEnt && vSL && vTP) {
+      const saved = hist.find(x => x.sym === sym && x.tf === tf && x.status === 'OPEN');
+      trade = { dir: titleTxt.includes('BUY') ? 'BUY' : 'SELL', entry: vEnt, sl: vSL, tp: vTP, time: saved ? saved.createdAt : Date.now() };
+    } else {
+      const openTrade = hist.find(x => x.sym === sym && x.tf === tf && x.status === 'OPEN');
+      if (openTrade) trade = { dir: openTrade.dir, entry: openTrade.entry, sl: openTrade.sl, tp: openTrade.tp, time: openTrade.createdAt };
+    }
+
+    if (!trade) {
+      badge.style.display = 'none';
+      return;
+    }
+
+    const isBuy = trade.dir === 'BUY';
+    badge.style.display = 'block';
+    badge.innerHTML = `${isBuy ? '🟢 LONG' : '🔴 SHORT'} • ${_timeStr(trade.time)}<br><span style="color:var(--mu,#64748B);font-weight:700;">E: ${trade.entry} | SL: ${trade.sl} | TP: ${trade.tp}</span>`;
+  }
+
+  updateSignalBadge();
+  setInterval(updateSignalBadge, 2000);
+})();
+</script>
 
 </body>
 </html>
