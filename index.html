@@ -2252,6 +2252,148 @@ setInterval(enforceInvalidationAndGate,2500);
   setInterval(keepOnlyOneMainSignal, 1500);
 })();
 </script>
+<style>
+  #tvChart { position: relative !important; }
+  .tv-pos-overlay {
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+    z-index: 6;
+    overflow: hidden;
+  }
+  .tv-pos-box {
+    position: absolute;
+    left: 52%;
+    right: 68px; /* price axis ke pehle tak */
+    display: flex;
+    align-items: center;
+    justify-content: flex-start;
+    padding-left: 8px;
+    font-size: 10.5px;
+    font-weight: 800;
+    letter-spacing: 0.02em;
+    border-radius: 3px;
+  }
+  .tv-pos-tp {
+    background: rgba(21, 128, 61, 0.16);
+    border-top: 1.5px solid #15803D;
+    border-bottom: 1.5px solid #15803D;
+    color: #15803D;
+  }
+  .tv-pos-sl {
+    background: rgba(185, 28, 28, 0.16);
+    border-top: 1.5px solid #B91C1C;
+    border-bottom: 1.5px solid #B91C1C;
+    color: #B91C1C;
+  }
+  .tv-pos-badge {
+    position: absolute;
+    left: 52%;
+    top: 10px;
+    background: var(--card, #fff);
+    color: var(--tx, #18212F);
+    border: 1px solid var(--bd, #E2E8F0);
+    border-radius: 8px;
+    padding: 4px 8px;
+    font-size: 10.5px;
+    font-weight: 800;
+    box-shadow: 0 2px 6px rgba(0,0,0,0.08);
+    z-index: 7;
+  }
+</style>
+
+<script>
+(() => {
+  const _num = t => {
+    const m = String(t || '').replace(/,/g, '').match(/-?\d+(\.\d+)?/);
+    return m ? parseFloat(m[0]) : null;
+  };
+  const _timeStr = ts => new Date(ts).toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit', hour12: true });
+
+  function getOrCreateOverlay() {
+    const chartEl = document.getElementById('tvChart');
+    if (!chartEl) return null;
+    let ov = chartEl.querySelector('.tv-pos-overlay');
+    if (!ov) {
+      ov = document.createElement('div');
+      ov.className = 'tv-pos-overlay';
+      chartEl.appendChild(ov);
+    }
+    return ov;
+  }
+
+  function drawPositionBox() {
+    const ov = getOrCreateOverlay();
+    if (!ov) return;
+
+    // Auto Signal History se current coin ka latest OPEN trade nikalo
+    let hist = [];
+    try {
+      hist = JSON.parse(localStorage.getItem('smc_auto_trade_history_v1') || '[]');
+    } catch (e) {}
+
+    const pairRaw = (document.getElementById('pairTitle')?.textContent || 'BTC/USDT').split(' ')[0];
+    const cleanSym = pairRaw.replace('/', '').replace('.P', '').toUpperCase();
+    const sym = cleanSym.endsWith('USDT') ? cleanSym : 'BTCUSDT';
+    const tf = document.querySelector('#tfG .btn.active')?.dataset?.tf || '15m';
+
+    // Check screen par active signal ya latest open trade
+    const titleTxt = (document.getElementById('sigTitle')?.textContent || '').toUpperCase();
+    const vEnt = _num(document.getElementById('vEnt')?.textContent);
+    const vSL = _num(document.getElementById('vSL')?.textContent);
+    const vTP = _num(document.getElementById('vTP')?.textContent);
+
+    let trade = null;
+    if ((titleTxt.includes('BUY') || titleTxt.includes('SELL')) && !titleTxt.includes('WAIT') && vEnt && vSL && vTP) {
+      const saved = hist.find(x => x.sym === sym && x.tf === tf && x.status === 'OPEN');
+      trade = {
+        dir: titleTxt.includes('BUY') ? 'BUY' : 'SELL',
+        entry: vEnt,
+        sl: vSL,
+        tp: vTP,
+        time: saved ? saved.createdAt : Date.now(),
+        rr: (document.getElementById('vRR')?.textContent || '').trim()
+      };
+    } else {
+      const openTrade = hist.find(x => x.sym === sym && x.tf === tf && x.status === 'OPEN');
+      if (openTrade) {
+        trade = {
+          dir: openTrade.dir,
+          entry: openTrade.entry,
+          sl: openTrade.sl,
+          tp: openTrade.tp,
+          time: openTrade.createdAt,
+          rr: openTrade.rr || ''
+        };
+      }
+    }
+
+    if (!trade) {
+      ov.innerHTML = '';
+      return;
+    }
+
+    const isBuy = trade.dir === 'BUY';
+    const topBox = isBuy
+      ? `<div class="tv-pos-box tv-pos-tp" style="top: 18%; height: 28%;">TP TARGET (${trade.rr || '2.2R'})</div>`
+      : `<div class="tv-pos-box tv-pos-sl" style="top: 22%; height: 20%;">SL ZONE</div>`;
+    const botBox = isBuy
+      ? `<div class="tv-pos-box tv-pos-sl" style="top: 46%; height: 20%;">SL ZONE</div>`
+      : `<div class="tv-pos-box tv-pos-tp" style="top: 42%; height: 28%;">TP TARGET (${trade.rr || '2.2R'})</div>`;
+
+    ov.innerHTML = `
+      <div class="tv-pos-badge">
+        ${isBuy ? '🟢 LONG' : '🔴 SHORT'} • Signal: ${_timeStr(trade.time)}
+      </div>
+      ${topBox}
+      ${botBox}
+    `;
+  }
+
+  drawPositionBox();
+  setInterval(drawPositionBox, 2000);
+})();
+</script>
 
 </body>
 </html>
