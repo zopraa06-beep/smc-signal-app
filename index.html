@@ -1928,6 +1928,288 @@ setInterval(enforceInvalidationAndGate,2500);
   setInterval(applyStrictProFilter, 2000);
 })();
 </script>
+<style>
+  #thWrap { max-width: 860px; margin: 12px auto 0; }
+  .th-card { background: var(--card, #fff); border: 1px solid var(--bd, #E2E8F0); border-radius: 16px; padding: 13px; color: var(--tx, #18212F); }
+  .th-head { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px; margin-bottom: 10px; }
+  .th-title { font-size: 14.5px; font-weight: 800; }
+  .th-stats { display: grid; grid-template-columns: repeat(2, 1fr); gap: 8px; margin-bottom: 10px; }
+  @media (min-width: 560px) { .th-stats { grid-template-columns: repeat(5, 1fr); } }
+  .th-sbox { background: var(--sub, #F8FAFC); border: 1px solid var(--bd, #E2E8F0); border-radius: 10px; padding: 7px 9px; text-align: center; }
+  .th-slbl { font-size: 10.5px; color: var(--mu, #64748B); font-weight: 700; text-transform: uppercase; }
+  .th-sval { font-size: 14px; font-weight: 900; margin-top: 2px; font-variant-numeric: tabular-nums; }
+  .th-list { display: flex; flex-direction: column; gap: 8px; max-height: 420px; overflow-y: auto; }
+  .th-item { background: var(--sub, #F8FAFC); border: 1px solid var(--bd, #E2E8F0); border-radius: 12px; padding: 10px; display: flex; flex-direction: column; gap: 6px; }
+  .th-row { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 6px; }
+  .th-badge { font-size: 11px; font-weight: 800; padding: 3px 8px; border-radius: 999px; }
+  .th-buy { background: var(--bbg, #ECFDF5); color: var(--bull, #15803D); border: 1px solid var(--bbd, #6EE7B7); }
+  .th-sell { background: var(--rbg, #FEF2F2); color: var(--bear, #B91C1C); border: 1px solid var(--rbd, #FCA5A5); }
+  .th-open { background: #FEF3C7; color: #92400E; border: 1px solid #FCD34D; }
+  [data-theme="dark"] .th-open { background: rgba(245, 158, 11, 0.16); color: #FBBF24; border-color: rgba(251, 191, 36, 0.35); }
+  .th-meta { font-size: 11.5px; color: var(--mu, #64748B); font-weight: 600; }
+  .th-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 6px; font-size: 12px; font-weight: 700; font-variant-numeric: tabular-nums; }
+  @media (min-width: 560px) { .th-grid { grid-template-columns: repeat(4, 1fr); } }
+  .th-del { background: transparent; border: 1px solid var(--bd, #E2E8F0); color: var(--bear, #B91C1C); border-radius: 8px; padding: 4px 8px; font-size: 11px; font-weight: 700; cursor: pointer; }
+  .th-del-all { background: var(--rbg, #FEF2F2); border: 1px solid var(--rbd, #FCA5A5); color: var(--bear, #B91C1C); border-radius: 9px; padding: 6px 10px; font-size: 11.5px; font-weight: 800; cursor: pointer; }
+  .th-empty { text-align: center; color: var(--mu, #64748B); font-size: 12.5px; padding: 18px 8px; font-weight: 600; }
+</style>
+
+<script>
+(() => {
+  const STORAGE_KEY = 'smc_auto_trade_history_v1';
+
+  const _num = t => {
+    const m = String(t || '').replace(/,/g, '').match(/-?\d+(\.\d+)?/);
+    return m ? parseFloat(m[0]) : null;
+  };
+  const _dec = p => (p >= 100 ? 2 : p >= 1 ? 4 : 6);
+  const _fmt = n => (n == null || !isFinite(n) ? '—' : '$' + Number(n).toLocaleString('en-US', { minimumFractionDigits: _dec(n), maximumFractionDigits: _dec(n) }));
+  const _timeStr = ts => new Date(ts).toLocaleString('en-IN', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit', hour12: true });
+
+  function loadHistory() {
+    try {
+      const raw = localStorage.getItem(STORAGE_KEY);
+      const arr = raw ? JSON.parse(raw) : [];
+      return Array.isArray(arr) ? arr : [];
+    } catch (e) {
+      return [];
+    }
+  }
+
+  function saveHistory(arr) {
+    try {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(arr.slice(0, 200)));
+    } catch (e) {}
+  }
+
+  function mountUI() {
+    if (document.getElementById('thWrap')) return;
+    const host = document.querySelector('.wrap') || document.body;
+    const wrap = document.createElement('div');
+    wrap.id = 'thWrap';
+    wrap.innerHTML = `
+      <div class="th-card">
+        <div class="th-head">
+          <div>
+            <div class="th-title">Auto Signal History & Journal</div>
+            <div class="th-meta">Valid BUY/SELL signals automatically track aur verify hote hain</div>
+          </div>
+          <div style="display:flex;gap:6px;align-items:center;">
+            <button class="btn" id="thRefreshBtn" type="button">Check Live</button>
+            <button class="th-del-all" id="thClearBtn" type="button">Delete All</button>
+          </div>
+        </div>
+
+        <div class="th-stats">
+          <div class="th-sbox"><div class="th-slbl">Total</div><div class="th-sval" id="thTotal">0</div></div>
+          <div class="th-sbox"><div class="th-slbl">Open</div><div class="th-sval" id="thOpen">0</div></div>
+          <div class="th-sbox"><div class="th-slbl">TP Hit (Win)</div><div class="th-sval buy-tx" id="thWins">0</div></div>
+          <div class="th-sbox"><div class="th-slbl">SL Hit (Loss)</div><div class="th-sval sell-tx" id="thLosses">0</div></div>
+          <div class="th-sbox"><div class="th-slbl">Win Rate</div><div class="th-sval" id="thWR">0%</div></div>
+        </div>
+
+        <div class="th-list" id="thList"></div>
+      </div>
+    `;
+    host.appendChild(wrap);
+
+    document.getElementById('thClearBtn').addEventListener('click', () => {
+      const list = loadHistory();
+      if (!list.length) {
+        alert('History pehle se hi khaali hai.');
+        return;
+      }
+      const ok = confirm(`Kya aap pakka saari ${list.length} trade history delete karna chahte hain? Ye wapas nahi aayega.`);
+      if (ok) {
+        saveHistory([]);
+        renderHistory();
+      }
+    });
+
+    document.getElementById('thRefreshBtn').addEventListener('click', () => {
+      checkOpenPositions();
+    });
+
+    renderHistory();
+  }
+
+  function renderHistory() {
+    const listEl = document.getElementById('thList');
+    if (!listEl) return;
+
+    const hist = loadHistory();
+    const total = hist.length;
+    const openCount = hist.filter(x => x.status === 'OPEN').length;
+    const wins = hist.filter(x => x.status === 'WIN').length;
+    const losses = hist.filter(x => x.status === 'LOSS').length;
+    const closed = wins + losses;
+    const wr = closed > 0 ? Math.round((wins / closed) * 100) : 0;
+
+    document.getElementById('thTotal').textContent = total;
+    document.getElementById('thOpen').textContent = openCount;
+    document.getElementById('thWins').textContent = wins;
+    document.getElementById('thLosses').textContent = losses;
+    document.getElementById('thWR').textContent = `${wr}%`;
+
+    if (!hist.length) {
+      listEl.innerHTML = `<div class="th-empty">Abhi koi auto-tracked trade nahi hai. Jaise hi koi valid BUY/SELL signal banega, wo yahan save ho jayega.</div>`;
+      return;
+    }
+
+    listEl.innerHTML = hist.map(item => {
+      const dirClass = item.dir === 'BUY' ? 'th-buy' : 'th-sell';
+      const stClass = item.status === 'WIN' ? 'th-buy' : item.status === 'LOSS' ? 'th-sell' : 'th-open';
+      const stText = item.status === 'WIN' ? 'TP HIT ✓' : item.status === 'LOSS' ? 'SL HIT ✕' : 'OPEN (LIVE)';
+      const closeInfo = item.closedAt ? ` • Closed: ${_timeStr(item.closedAt)} @ ${_fmt(item.closePrice)}` : '';
+
+      return `
+        <div class="th-item">
+          <div class="th-row">
+            <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
+              <span class="th-badge ${dirClass}">${item.dir}</span>
+              <strong style="font-size:13px;">${item.symbolLabel} (${item.tf})</strong>
+              <span class="th-badge ${stClass}">${stText}</span>
+            </div>
+            <button class="th-del" data-id="${item.id}" type="button">Delete</button>
+          </div>
+          <div class="th-grid">
+            <div><span class="th-meta">Entry:</span> ${_fmt(item.entry)}</div>
+            <div><span class="th-meta">SL:</span> <span class="sell-tx">${_fmt(item.sl)}</span></div>
+            <div><span class="th-meta">TP:</span> <span class="buy-tx">${_fmt(item.tp)}</span></div>
+            <div><span class="th-meta">R:R:</span> ${item.rr || '—'}</div>
+          </div>
+          <div class="th-meta">Signal: ${_timeStr(item.createdAt)}${closeInfo}</div>
+        </div>
+      `;
+    }).join('');
+
+    listEl.querySelectorAll('.th-del').forEach(btn => {
+      btn.addEventListener('click', () => {
+        const id = btn.dataset.id;
+        const ok = confirm('Is trade ko history se delete karna hai?');
+        if (!ok) return;
+        const updated = loadHistory().filter(x => x.id !== id);
+        saveHistory(updated);
+        renderHistory();
+      });
+    });
+  }
+
+  function autoCaptureSignal() {
+    const title = document.getElementById('sigTitle');
+    const vEnt = document.getElementById('vEnt');
+    const vSL = document.getElementById('vSL');
+    const vTP = document.getElementById('vTP');
+    const vRR = document.getElementById('vRR');
+    if (!title || !vEnt || !vSL || !vTP) return;
+
+    const rawTitle = title.textContent.toUpperCase();
+    // WAIT, FILTERED ya SL HIT ko capture nahi karna
+    if (rawTitle.includes('WAIT') || rawTitle.includes('SL HIT') || rawTitle.includes('INVALIDATED')) return;
+
+    const dir = rawTitle.includes('BUY') ? 'BUY' : rawTitle.includes('SELL') ? 'SELL' : null;
+    if (!dir) return;
+
+    const entry = _num(vEnt.textContent);
+    const sl = _num(vSL.textContent);
+    const tp = _num(vTP.textContent);
+    if (entry == null || sl == null || tp == null) return;
+
+    const pairRaw = (document.getElementById('pairTitle')?.textContent || 'BTC/USDT').split(' ')[0];
+    const cleanSym = pairRaw.replace('/', '').replace('.P', '').toUpperCase();
+    const sym = cleanSym.endsWith('USDT') ? cleanSym : 'BTCUSDT';
+    const isPerp = pairRaw.toUpperCase().includes('.P');
+    const tf = document.querySelector('#tfG .btn.active')?.dataset?.tf || '15m';
+    const rr = (vRR?.textContent || '').trim() || '—';
+
+    const hist = loadHistory();
+    // Duplicate guard: same symbol + tf + dir + near-identical entry already saved within last 4 hours
+    const isDup = hist.some(x =>
+      x.sym === sym &&
+      x.tf === tf &&
+      x.dir === dir &&
+      Math.abs(x.entry - entry) / entry < 0.002 &&
+      (Date.now() - x.createdAt) < (4 * 60 * 60 * 1000)
+    );
+    if (isDup) return;
+
+    hist.unshift({
+      id: `${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
+      sym,
+      symbolLabel: pairRaw,
+      isPerp,
+      tf,
+      dir,
+      entry,
+      sl,
+      tp,
+      rr,
+      status: 'OPEN',
+      createdAt: Date.now(),
+      closedAt: null,
+      closePrice: null
+    });
+
+    saveHistory(hist);
+    renderHistory();
+  }
+
+  let checking = false;
+  async function checkOpenPositions() {
+    if (checking) return;
+    const hist = loadHistory();
+    const openTrades = hist.filter(x => x.status === 'OPEN');
+    if (!openTrades.length) return;
+
+    checking = true;
+    try {
+      let changed = false;
+      const uniqueSyms = [...new Set(openTrades.map(x => `${x.sym}|${x.isPerp ? '1' : '0'}`))];
+      const priceMap = {};
+
+      await Promise.all(uniqueSyms.map(async key => {
+        const [sym, perpFlag] = key.split('|');
+        const url = perpFlag === '1'
+          ? `https://fapi.binance.com/fapi/v1/ticker/price?symbol=${sym}`
+          : `https://data-api.binance.vision/api/v3/ticker/price?symbol=${sym}`;
+        try {
+          const r = await fetch(url);
+          if (!r.ok) return;
+          const d = await r.json();
+          if (d && d.price) priceMap[key] = parseFloat(d.price);
+        } catch (e) {}
+      }));
+
+      for (const t of hist) {
+        if (t.status !== 'OPEN') continue;
+        const p = priceMap[`${t.sym}|${t.isPerp ? '1' : '0'}`];
+        if (p == null || !isFinite(p)) continue;
+
+        if (t.dir === 'BUY') {
+          if (p <= t.sl) { t.status = 'LOSS'; t.closedAt = Date.now(); t.closePrice = p; changed = true; }
+          else if (p >= t.tp) { t.status = 'WIN'; t.closedAt = Date.now(); t.closePrice = p; changed = true; }
+        } else {
+          if (p >= t.sl) { t.status = 'LOSS'; t.closedAt = Date.now(); t.closePrice = p; changed = true; }
+          else if (p <= t.tp) { t.status = 'WIN'; t.closedAt = Date.now(); t.closePrice = p; changed = true; }
+        }
+      }
+
+      if (changed) {
+        saveHistory(hist);
+        renderHistory();
+      }
+    } finally {
+      checking = false;
+    }
+  }
+
+  // Initialize safely
+  mountUI();
+  setTimeout(() => { autoCaptureSignal(); checkOpenPositions(); }, 3500);
+  setInterval(autoCaptureSignal, 3000);
+  setInterval(checkOpenPositions, 10000);
+})();
+</script>
 
 </body>
 </html>
