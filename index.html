@@ -1750,6 +1750,51 @@ setInterval(enforceInvalidationAndGate,2500);
   setInterval(applyStrictProFilter, 12000);
 })();
 </script>
+<script>
+(() => {
+  const coinG = document.getElementById('coinG');
+  if (!coinG || document.getElementById('btnBTCP')) return;
+
+  // Add BTC.P button
+  const btn = document.createElement('button');
+  btn.id = 'btnBTCP';
+  btn.className = 'btn';
+  btn.dataset.sym = 'BTCUSDT';
+  btn.dataset.perp = '1';
+  btn.textContent = 'BTC.P';
+  coinG.insertBefore(btn, coinG.firstChild.nextSibling);
+
+  // Override fetch to switch between Spot & Futures (Perpetual)
+  const _origFetch = window.fetch.bind(window);
+  let usePerp = false;
+
+  btn.addEventListener('click', () => {
+    usePerp = true;
+    document.querySelectorAll('#coinG .btn').forEach(b => b.classList.remove('active'));
+    btn.classList.add('active');
+    const pairTitle = document.getElementById('pairTitle');
+    if (pairTitle) pairTitle.textContent = 'BTCUSDT.P SMC Signal';
+    const refBtn = document.getElementById('refBtn');
+    if (refBtn) refBtn.click();
+  });
+
+  // Reset to Spot when any other coin button is clicked
+  coinG.querySelectorAll('.btn').forEach(b => {
+    if (b.id === 'btnBTCP') return;
+    b.addEventListener('click', () => { usePerp = false; });
+  });
+
+  window.fetch = async (url, opts) => {
+    if (usePerp && typeof url === 'string' && url.includes('/api/v3/klines')) {
+      const fapiUrl = url
+        .replace('https://data-api.binance.vision/api/v3/klines', 'https://fapi.binance.com/fapi/v1/klines')
+        .replace('https://api.binance.com/api/v3/klines', 'https://fapi.binance.com/fapi/v1/klines');
+      return _origFetch(fapiUrl, opts);
+    }
+    return _origFetch(url, opts);
+  };
+})();
+</script>
 
 </body>
 </html>
