@@ -356,24 +356,47 @@ function buildSignal(cs,htf){
   return {dir,score,eq,entry,sl,tp,rr,checks,m,hm,prot,htfBias,mss,cisd,mcTxt,kzOk};
 }
 
-function renderExactOverlay(trade){
+ function renderExactOverlay(trade){
   const ov=$('exactPosOverlay'),badge=$('posBadge');
-  if(!ov||!badge||!series)return;
+  if(!ov||!badge||!series||!chart)return;
   if(!trade){ov.innerHTML='';badge.style.display='none';return;}
+
   const yEnt=series.priceToCoordinate(trade.entry);
   const ySL=series.priceToCoordinate(trade.sl);
   const yTP=series.priceToCoordinate(trade.tp);
   if(yEnt==null||ySL==null||yTP==null){ov.innerHTML='';return;}
 
+  // Signal ke exact time se nearest candle ka X-coordinate nikalo
+  const ts=chart.timeScale();
+  const sigSec=Math.floor((trade.createdAt||Date.now())/1000);
+  let targetTime=candles.length?candles[candles.length-1].time:sigSec;
+  if(candles.length){
+    let best=candles[0],minDiff=Math.abs(candles[0].time-sigSec);
+    for(const c of candles){
+      const d=Math.abs(c.time-sigSec);
+      if(d<minDiff){minDiff=d;best=c;}
+    }
+    targetTime=best.time;
+  }
+
+  let leftPx=ts.timeToCoordinate(targetTime);
+  const maxRight=Math.max(0,($('tvChart')?.clientWidth||320)-68);
+  if(leftPx==null||!isFinite(leftPx))leftPx=Math.max(0,maxRight-120);
+  leftPx=Math.max(0,Math.min(leftPx,maxRight-20));
+  const widthPx=Math.max(20,maxRight-leftPx);
+
   const slTop=Math.min(yEnt,ySL),slH=Math.max(2,Math.abs(ySL-yEnt));
   const tpTop=Math.min(yEnt,yTP),tpH=Math.max(2,Math.abs(yTP-yEnt));
+
   ov.innerHTML=`
-    <div class="ep-box ep-sl" style="top:${slTop}px;height:${slH}px;">SL ${slH>16?fmt(trade.sl):''}</div>
-    <div class="ep-box ep-tp" style="top:${tpTop}px;height:${tpH}px;">TP ${tpH>16?(trade.rr?'1:'+trade.rr:fmt(trade.tp)):''}</div>
+    <div class="ep-box ep-sl" style="left:${leftPx}px;width:${widthPx}px;right:auto;top:${slTop}px;height:${slH}px;">SL ${slH>16?fmt(trade.sl):''}</div>
+    <div class="ep-box ep-tp" style="left:${leftPx}px;width:${widthPx}px;right:auto;top:${tpTop}px;height:${tpH}px;">TP ${tpH>16?(trade.rr?'1:'+trade.rr:fmt(trade.tp)):''}</div>
+    <div style="position:absolute;left:${leftPx}px;top:${yEnt-3}px;width:6px;height:6px;border-radius:50%;background:${trade.dir==='BUY'?'#15803D':'#B91C1C'};border:1.5px solid #fff;"></div>
   `;
   badge.style.display='block';
   badge.innerHTML=`${trade.dir==='BUY'?'🟢 LONG':'🔴 SHORT'} • ${tStr(trade.createdAt||Date.now())}<br><span style="color:var(--mu,#64748B);font-weight:700;">E: ${fmt(trade.entry)} | SL: ${fmt(trade.sl)} | TP: ${fmt(trade.tp)}</span>`;
 }
+
 
 function renderHistory(){
   const listEl=$('thList');if(!listEl)return;
