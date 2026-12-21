@@ -134,6 +134,10 @@ function initChart(){
     upColor:dark?'#34D399':'#15803D',downColor:dark?'#F87171':'#B91C1C',
     borderVisible:false,wickUpColor:dark?'#34D399':'#15803D',wickDownColor:dark?'#F87171':'#B91C1C'
   });
+
+    window._tvChart = chart;
+  window._tvSeries = series;
+  
 }
 
 function clearLines(){priceLines.forEach(l=>{try{series.removePriceLine(l);}catch(e){}});priceLines=[];}
@@ -2467,6 +2471,131 @@ setInterval(enforceInvalidationAndGate,2500);
 
   updateSignalBadge();
   setInterval(updateSignalBadge, 2000);
+})();
+</script>
+<style>
+  #tvChart { position: relative !important; }
+  #exactPosOverlay {
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+    z-index: 5;
+    overflow: hidden;
+  }
+  .ep-box {
+    position: absolute;
+    left: 55%;
+    right: 68px;
+    box-sizing: border-box;
+    display: flex;
+    align-items: center;
+    padding-left: 6px;
+    font-size: 10px;
+    font-weight: 800;
+    white-space: nowrap;
+    overflow: hidden;
+  }
+  .ep-sl {
+    background: rgba(185, 28, 28, 0.18);
+    border: 1px solid rgba(185, 28, 28, 0.75);
+    color: #B91C1C;
+  }
+  .ep-tp {
+    background: rgba(21, 128, 61, 0.18);
+    border: 1px solid rgba(21, 128, 61, 0.75);
+    color: #15803D;
+  }
+</style>
+
+<script>
+(() => {
+  const _num = t => {
+    const m = String(t || '').replace(/,/g, '').match(/-?\d+(\.\d+)?/);
+    return m ? parseFloat(m[0]) : null;
+  };
+
+  function getActiveOrOpenTrade() {
+    const titleTxt = (document.getElementById('sigTitle')?.textContent || '').toUpperCase();
+    const vEnt = _num(document.getElementById('vEnt')?.textContent);
+    const vSL = _num(document.getElementById('vSL')?.textContent);
+    const vTP = _num(document.getElementById('vTP')?.textContent);
+
+    if ((titleTxt.includes('BUY') || titleTxt.includes('SELL')) && !titleTxt.includes('WAIT') && vEnt && vSL && vTP) {
+      return {
+        dir: titleTxt.includes('BUY') ? 'BUY' : 'SELL',
+        entry: vEnt,
+        sl: vSL,
+        tp: vTP,
+        rr: (document.getElementById('vRR')?.textContent || '').trim()
+      };
+    }
+
+    try {
+      const hist = JSON.parse(localStorage.getItem('smc_auto_trade_history_v1') || '[]');
+      const pairRaw = (document.getElementById('pairTitle')?.textContent || 'BTC/USDT').split(' ')[0];
+      const cleanSym = pairRaw.replace('/', '').replace('.P', '').toUpperCase();
+      const sym = cleanSym.endsWith('USDT') ? cleanSym : 'BTCUSDT';
+      const tf = document.querySelector('#tfG .btn.active')?.dataset?.tf || '15m';
+      const openTrade = hist.find(x => x.sym === sym && x.tf === tf && x.status === 'OPEN');
+      if (openTrade) {
+        return {
+          dir: openTrade.dir,
+          entry: openTrade.entry,
+          sl: openTrade.sl,
+          tp: openTrade.tp,
+          rr: openTrade.rr || ''
+        };
+      }
+    } catch (e) {}
+
+    return null;
+  }
+
+  function renderExactPosition() {
+    const chartEl = document.getElementById('tvChart');
+    const series = window._tvSeries;
+    if (!chartEl || !series || typeof series.priceToCoordinate !== 'function') return;
+
+    let ov = document.getElementById('exactPosOverlay');
+    if (!ov) {
+      ov = document.createElement('div');
+      ov.id = 'exactPosOverlay';
+      chartEl.appendChild(ov);
+    }
+
+    const trade = getActiveOrOpenTrade();
+    if (!trade) {
+      ov.innerHTML = '';
+      return;
+    }
+
+    const yEnt = series.priceToCoordinate(trade.entry);
+    const ySL = series.priceToCoordinate(trade.sl);
+    const yTP = series.priceToCoordinate(trade.tp);
+
+    if (yEnt == null || ySL == null || yTP == null) {
+      ov.innerHTML = '';
+      return;
+    }
+
+    const slTop = Math.min(yEnt, ySL);
+    const slH = Math.max(2, Math.abs(ySL - yEnt));
+
+    const tpTop = Math.min(yEnt, yTP);
+    const tpH = Math.max(2, Math.abs(yTP - yEnt));
+
+    ov.innerHTML = `
+      <div class="ep-box ep-sl" style="top:${slTop}px; height:${slH}px;">
+        SL ${slH > 16 ? trade.sl : ''}
+      </div>
+      <div class="ep-box ep-tp" style="top:${tpTop}px; height:${tpH}px;">
+        TP ${tpH > 16 ? (trade.rr || trade.tp) : ''}
+      </div>
+    `;
+  }
+
+  setInterval(renderExactPosition, 250);
+  window.addEventListener('resize', renderExactPosition);
 })();
 </script>
 
