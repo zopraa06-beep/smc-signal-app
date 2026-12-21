@@ -1615,6 +1615,141 @@ setTimeout(enforceInvalidationAndGate,1800);
 setInterval(enforceInvalidationAndGate,2500);
 })();
 </script>
+<script>
+(() => {
+  const _dec = p => (p >= 100 ? 2 : p >= 1 ? 4 : 6);
+  const _fmt = n => (n == null || !isFinite(n) ? '—' : '$' + Number(n).toLocaleString('en-US', { minimumFractionDigits: _dec(n), maximumFractionDigits: _dec(n) }));
+  const _num = t => {
+    const m = String(t || '').replace(/,/g, '').match(/-?\d+(\.\d+)?/);
+    return m ? parseFloat(m[0]) : null;
+  };
+
+  function isKillzoneIST() {
+    const now = new Date();
+    const istMins = ((now.getUTCHours() * 60 + now.getUTCMinutes()) + 330) % 1440; // UTC + 5:30
+    const inLondon = istMins >= (13 * 60 + 30) && istMins <= (16 * 60 + 30); // 1:30 PM - 4:30 PM IST
+    const inNY = istMins >= (18 * 60 + 30) && istMins <= (21 * 60 + 30);     // 6:30 PM - 9:30 PM IST
+    return inLondon || inNY;
+  }
+
+  async function getCandleStats() {
+    const pairEl = document.getElementById('pairTitle');
+    const rawPair = (pairEl?.textContent || 'BTC/USDT').split(' ')[0].replace('/', '').toUpperCase();
+    const sym = rawPair.endsWith('USDT') ? rawPair : 'BTCUSDT';
+    const activeTf = document.querySelector('#tfG .btn.active')?.dataset?.tf || '15m';
+
+    try {
+      const r = await fetch(`https://data-api.binance.vision/api/v3/klines?symbol=${sym}&interval=${activeTf}&limit=30`);
+      if (!r.ok) return null;
+      const d = await r.json();
+      if (!Array.isArray(d) || d.length < 20) return null;
+
+      const cs = d.map(k => ({ open: +k[1], high: +k[2], low: +k[3], close: +k[4], vol: +k[5] }));
+
+      // 14-period ATR
+      let atrSum = 0;
+      for (let i = cs.length - 14; i < cs.length; i++) {
+        const c = cs[i], p = cs[i - 1];
+        atrSum += Math.max(c.high - c.low, Math.abs(c.high - p.close), Math.abs(c.low - p.close));
+      }
+      const atr = atrSum / 14;
+
+      // Volume & Displacement check (last 3 closed candles)
+      const avgVol = cs.slice(-23, -3).reduce((a, b) => a + b.vol, 0) / 20;
+      let dispBull = false, dispBear = false;
+      for (let i = cs.length - 4; i < cs.length; i++) {
+        const c = cs[i];
+        const range = c.high - c.low;
+        const body = Math.abs(c.close - c.open);
+        const strongBody = range > 0 && (body / range) >= 0.55;
+        const highVol = c.vol >= avgVol * 1.2;
+        if (strongBody && highVol) {
+          if (c.close > c.open) dispBull = true;
+          if (c.close < c.open) dispBear = true;
+        }
+      }
+      return { atr, dispBull, dispBear, sym, activeTf };
+    } catch (e) {
+      return null;
+    }
+  }
+
+  let running = false;
+  async function applyStrictProFilter() {
+    if (running) return;
+    running = true;
+    try {
+      const title = document.getElementById('sigTitle');
+      const card = document.getElementById('sigCard');
+      const sub = document.getElementById('sigSub');
+      const vEnt = document.getElementById('vEnt');
+      const vSL = document.getElementById('vSL');
+      const vTP = document.getElementById('vTP');
+      const vRR = document.getElementById('vRR');
+
+      if (!title || !card) return;
+      const rawTitle = title.textContent.toUpperCase();
+      const isBuy = rawTitle.includes('BUY');
+      const isSell = rawTitle.includes('SELL');
+      if (!isBuy && !isSell) return; // Already WAIT or SL HIT
+
+      const kzOk = isKillzoneIST();
+      const stats = await getCandleStats();
+
+      // 1. Killzone Filter
+      if (!kzOk) {
+        title.textContent = 'WAIT / OFF-SESSION';
+        title.className = 'sig-title wait-tx';
+        card.className = 'sig';
+        if (vEnt) vEnt.textContent = '—';
+        if (vSL) vSL.textContent = '—';
+        if (vTP) vTP.textContent = '—';
+        if (vRR) vRR.textContent = '—';
+        if (sub) sub.textContent = 'Pro Filter: Sirf LDN (1:30–4:30 PM) & NY (6:30–9:30 PM IST) active.';
+        return;
+      }
+
+      if (!stats) return;
+
+      // 2. Volume & Displacement Confirmation
+      const dispOk = isBuy ? stats.dispBull : stats.dispBear;
+      if (!dispOk) {
+        title.textContent = 'WAIT / LOW VOLUME';
+        title.className = 'sig-title wait-tx';
+        card.className = 'sig';
+        if (vEnt) vEnt.textContent = '—';
+        if (vSL) vSL.textContent = '—';
+        if (vTP) vTP.textContent = '—';
+        if (vRR) vRR.textContent = '—';
+        if (sub) sub.textContent = `Pro Filter: Strong ${isBuy ? 'bullish' : 'bearish'} displacement + 1.2x volume nahi mila.`;
+        return;
+      }
+
+      // 3. ATR Buffer on SL (0.5 * ATR) & Minimum 1:2.2 R:R Lock
+      const entry = _num(vEnt?.textContent);
+      const sl = _num(vSL?.textContent);
+      if (entry != null && sl != null && !card.dataset.atrApplied) {
+        const atrBuf = stats.atr * 0.5;
+        const newSL = isBuy ? sl - atrBuf : sl + atrBuf;
+        const risk = Math.abs(entry - newSL);
+        if (risk > 0) {
+          const newTP = isBuy ? entry + risk * 2.2 : entry - risk * 2.2;
+          if (vSL) vSL.textContent = _fmt(newSL);
+          if (vTP) vTP.textContent = _fmt(newTP);
+          if (vRR) vRR.textContent = '1 : 2.20';
+          card.dataset.atrApplied = '1';
+          if (sub) sub.textContent = `PRO VALIDATED • Vol+Disp OK • SL me 0.5×ATR buffer added.`;
+        }
+      }
+    } finally {
+      running = false;
+    }
+  }
+
+  setTimeout(applyStrictProFilter, 2500);
+  setInterval(applyStrictProFilter, 12000);
+})();
+</script>
 
 </body>
 </html>
