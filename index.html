@@ -781,6 +781,179 @@ setTimeout(load,0);
   };
 })();
 </script>
+<script>
+(() => {
+  const sigCard = document.getElementById('sigCard');
+  if (!sigCard) return;
+
+  let mLine = document.getElementById('masterVerdict');
+  if (!mLine) {
+    mLine = document.createElement('div');
+    mLine.className = 'master-line warn';
+    mLine.id = 'masterVerdict';
+    sigCard.appendChild(mLine);
+  }
+
+  const curSym = () => {
+    const t = (document.getElementById('pairTitle')?.textContent || 'BTC/USDT').split(' ')[0];
+    const clean = t.replace('/', '').replace('.P', '').toUpperCase();
+    return { sym: clean.endsWith('USDT') ? clean : 'BTCUSDT', isPerp: t.toUpperCase().includes('.P') };
+  };
+  const curTf = () => document.querySelector('#tfG .btn.active')?.dataset?.tf || '15m';
+
+  async function fK(sym, isPerp, iv, lim) {
+    const urls = isPerp
+      ? [`https://fapi.binance.com/fapi/v1/klines?symbol=${sym}&interval=${iv}&limit=${lim}`]
+      : [`https://data-api.binance.vision/api/v3/klines?symbol=${sym}&interval=${iv}&limit=${lim}`, `https://api.binance.com/api/v3/klines?symbol=${sym}&interval=${iv}&limit=${lim}`];
+    for (const u of urls) {
+      try {
+        const r = await fetch(u);
+        if (!r.ok) continue;
+        const d = await r.json();
+        if (Array.isArray(d) && d.length >= 3) {
+          return d.map(k => ({ t: +k[0], o: +k[1], h: +k[2], l: +k[3], c: +k[4], v: +k[5] }));
+        }
+      } catch (e) {}
+    }
+    return null;
+  }
+
+  function isKillzoneIST() {
+    const now = new Date();
+    const istMins = ((now.getUTCHours() * 60 + now.getUTCMinutes()) + 330) % 1440;
+    const inLondon = istMins >= (13 * 60 + 30) && istMins <= (16 * 60 + 30);
+    const inNY = istMins >= (18 * 60 + 30) && istMins <= (21 * 60 + 30);
+    return inLondon ? 'LONDON KZ' : inNY ? 'NY KZ' : 'ASIAN/OFF-KZ';
+  }
+
+  function candleBias(bars) {
+    if (!bars || bars.length < 3) return 'MIXED';
+    const p2 = bars[bars.length - 3], p1 = bars[bars.length - 2];
+    if (p1.l < p2.l && p1.c > p2.l) return 'BULL';
+    if (p1.h > p2.h && p1.c < p2.h) return 'BEAR';
+    if (p1.c > p2.h) return 'BULL';
+    if (p1.c < p2.l) return 'BEAR';
+    return p1.c >= p1.o ? 'BULL' : 'BEAR';
+  }
+
+  function getSwings(cs) {
+    const clean = [];
+    for (let i = 0; i < cs.length; i++) {
+      const c = cs[i];
+      if (clean.length && c.h <= clean[clean.length - 1].h && c.l >= clean[clean.length - 1].l) continue;
+      clean.push({ ...c, i });
+    }
+    const sH = [], sL = [];
+    for (let i = 1; i < clean.length - 1; i++) {
+      if (clean[i].h > clean[i - 1].h && clean[i].h > clean[i + 1].h) sH.push({ i: clean[i].i, p: clean[i].h });
+      if (clean[i].l < clean[i - 1].l && clean[i].l < clean[i + 1].l) sL.push({ i: clean[i].i, p: clean[i].l });
+    }
+    const ith = [], itl = [];
+    for (let j = 1; j < sH.length - 1; j++) if (sH[j].p > sH[j - 1].p && sH[j].p > sH[j + 1].p) ith.push(sH[j]);
+    for (let j = 1; j < sL.length - 1; j++) if (sL[j].p < sL[j - 1].p && sL[j].p < sL[j + 1].p) itl.push(sL[j]);
+    const lH = ith[ith.length - 1], lL = itl[itl.length - 1], cl = cs[cs.length - 1].c;
+    const bias = (lH && cl > lH.p) ? 'BULL' : (lL && cl < lL.p) ? 'BEAR' : (lL && lH) ? (lL.i > lH.i ? 'BULL' : 'BEAR') : 'BULL';
+    return { bias, ith, itl, lH, lL };
+  }
+
+  function detectSequence(cs) {
+    // Check last 25 bars: Did we sweep liquidity first, then strongly displace?
+    const n = cs.length;
+    const refSlice = cs.slice(-45, -15);
+    const refHi = Math.max(...refSlice.map(x => x.h));
+    const refLo = Math.min(...refSlice.map(x => x.l));
+    const rec = cs.slice(-15);
+
+    let sweepIdx = -1, sweepDir = null;
+    for (let i = 0; i < rec.length; i++) {
+      if (rec[i].l < refLo && rec[i].c > refLo) { sweepIdx = i; sweepDir = 'BULL'; break; }
+      if (rec[i].h > refHi && rec[i].c < refHi) { sweepIdx = i; sweepDir = 'BEAR'; break; }
+    }
+
+    const avgVol = cs.slice(-30, -10).reduce((a, b) => a + b.v, 0) / 20 || 1;
+    let dispIdx = -1, dispDir = null;
+    for (let i = Math.max(0, sweepIdx >= 0 ? sweepIdx : 0); i < rec.length; i++) {
+      const c = rec[i], rng = c.h - c.l, body = Math.abs(c.c - c.o);
+      if (rng > 0 && (body / rng) >= 0.55 && c.v >= avgVol * 1.15) {
+        dispIdx = i;
+        dispDir = c.c > c.o ? 'BULL' : 'BEAR';
+      }
+    }
+
+    return {
+      sweepDir,
+      dispDir,
+      validSeq: sweepIdx >= 0 && dispIdx >= sweepIdx && sweepDir === dispDir
+    };
+  }
+
+  async function runSmartLogic() {
+    const { sym, isPerp } = curSym();
+    const tf = curTf();
+    const [mBars, wBars, dBars, h4B, h1B, ltfB] = await Promise.all([
+      fK(sym, isPerp, '1M', 10),
+      fK(sym, isPerp, '1w', 12),
+      fK(sym, isPerp, '1d', 35),
+      fK(sym, isPerp, '4h', 60),
+      fK(sym, isPerp, '1h', 80),
+      fK(sym, isPerp, tf, 100)
+    ]);
+    if (!dBars || !h4B || !h1B || !ltfB) return;
+
+    const cl = ltfB[ltfB.length - 1].c;
+    const kz = isKillzoneIST();
+    const inKz = kz !== 'ASIAN/OFF-KZ';
+
+    // Master Bias (L9)
+    const bM = candleBias(mBars), bW = candleBias(wBars), bD = candleBias(dBars);
+    const bullVotes = [bM, bW, bD].filter(x => x === 'BULL').length;
+    const masterBias = bullVotes === 3 ? 'BULL' : bullVotes === 0 ? 'BEAR' : 'MIXED';
+
+    // 4H EQ Zone
+    const mSlice = h4B.slice(-50);
+    const eq = (Math.max(...mSlice.map(x => x.h)) + Math.min(...mSlice.map(x => x.l))) / 2;
+    const zone = cl <= eq ? 'DISCOUNT' : 'PREMIUM';
+
+    // Sequential Reason Check (Sweep -> Displacement)
+    const seq = detectSequence(ltfB);
+    const dS = getSwings(dBars), h4S = getSwings(h4B);
+    const pillars = [
+      dS.bias === h4S.bias,
+      seq.sweepDir != null,
+      seq.dispDir != null,
+      (seq.dispDir === 'BULL' && zone === 'DISCOUNT') || (seq.dispDir === 'BEAR' && zone === 'PREMIUM')
+    ].filter(Boolean).length;
+
+    // Human-readable Market Narrative ("Why?")
+    let narrative = '';
+    if (seq.validSeq) {
+      narrative = `${seq.sweepDir} LOGIC: Pehle liquidity sweep hui, phir strong ${seq.dispDir} displacement aaya (${zone}). ${inKz ? 'Killzone active — A+ setup.' : 'Off-session reversal move (flexible mode).'}`;
+    } else if (seq.dispDir && !seq.sweepDir) {
+      narrative = `MOMENTUM: Strong ${seq.dispDir} displacement mila, par clean sweep nahi dikhi — chasing mat karo, ${zone === 'DISCOUNT' ? 'FVG/OB' : '0.5 EQ'} pullback ka wait karo.`;
+    } else if (seq.sweepDir && !seq.dispDir) {
+      narrative = `SWEEP ONLY: ${seq.sweepDir} liquidity grab hua hai, par confirmation displacement pending hai — fakeout se bachne ke liye wait karo.`;
+    } else {
+      narrative = `RANGE / WAIT: Abhi na fresh sweep hai na strong displacement. HTF Bias: ${masterBias}, Zone: ${zone}.`;
+    }
+
+    const grade = (seq.validSeq && inKz && pillars >= 3) ? 'A+ INSTITUTIONAL'
+                : (seq.validSeq && pillars >= 2) ? 'A-GRADE REVERSAL'
+                : 'WATCH / WAIT';
+
+    mLine.className = 'master-line ' + (grade === 'WATCH / WAIT' ? 'warn' : 'ok');
+    mLine.textContent = `[${grade}] ${kz} • ${zone} • Bias: ${masterBias} • Pillars: ${pillars}/4`;
+
+    const sub = document.getElementById('sigSub');
+    if (sub) sub.textContent = narrative;
+  }
+
+  setTimeout(runSmartLogic, 2000);
+  setInterval(runSmartLogic, 15000);
+  document.querySelectorAll('[data-sym],[data-tf],#goSym,#refBtn').forEach(el =>
+    el.addEventListener('click', () => setTimeout(runSmartLogic, 900))
+  );
+})();
+</script>
 
 </body>
 </html>
