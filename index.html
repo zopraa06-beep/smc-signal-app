@@ -1030,7 +1030,7 @@ setTimeout(load,0);
         if (Array.isArray(d) && d.length > 20) {
           zoneCandles = d.map(k => ({
             time: Math.floor(+k[0] / 1000),
-            open: +k[1], high: +k[2], low: +k[3], close: +k[4]
+            open: +k[1], high: +k[2], low: +k[3], close: +k[4], volume: +k[5]
           }));
           lastFetchKey = key;
           lastFetchTs = Date.now();
@@ -1042,35 +1042,73 @@ setTimeout(load,0);
 
   function detectZones(cs) {
     const n = cs.length;
-    if (n < 15) return [];
+    if (n < 25) return [];
     const zones = [];
 
-    // 1. Fresh Unmitigated FVGs (max latest 2 bull + 2 bear)
+    // 1. ATR (14) aur Average Volume (20)
+    let atrSum = 0;
+    for (let i = n - 14; i < n; i++) {
+      const c = cs[i], p = cs[i - 1];
+      atrSum += Math.max(c.high - c.low, Math.abs(c.high - p.close), Math.abs(c.low - p.close));
+    }
+    const atr = atrSum / 14 || 1;
+    const avgVol = cs.slice(-25, -5).reduce((a, b) => a + (b.volume || 0), 0) / 20 || 0;
+
+    // 2. Dealing Range 0.5 EQ (last 60 candles)
+    const rngSlice = cs.slice(-60);
+    const rHi = Math.max(...rngSlice.map(x => x.high));
+    const rLo = Math.min(...rngSlice.map(x => x.low));
+    const eq = (rHi + rLo) / 2;
+
+    // 3. HIGH-QUALITY FVG (Strong displacement + size >= 0.25 ATR + Unmitigated + P/D Zone)
     const bullFvgs = [], bearFvgs = [];
-    for (let i = Math.max(2, n - 55); i < n - 1; i++) {
-      const c0 = cs[i - 2], c2 = cs[i];
-      if (c2.low > c0.high) {
+    for (let i = Math.max(2, n - 50); i < n - 1; i++) {
+      const c0 = cs[i - 2], c1 = cs[i - 1], c2 = cs[i];
+      const c1Rng = Math.max(1e-9, c1.high - c1.low);
+      const c1Body = Math.abs(c1.close - c1.open);
+      const strongDisp = (c1Body / c1Rng) >= 0.55;
+      const volOk = avgVol === 0 || (c1.volume || 0) >= avgVol * 1.1;
+
+      if (c2.low > c0.high && strongDisp && volOk) {
+        const gap = c2.low - c0.high;
+        const mid = (c2.low + c0.high) / 2;
         const filled = cs.slice(i + 1).some(x => x.low <= c0.high);
-        if (!filled) bullFvgs.push({ type: 'fvg-bull', label: 'FVG', time: c0.time, top: c2.low, bot: c0.high });
+        if (!filled && gap >= atr * 0.25 && mid <= eq) {
+          bullFvgs.push({ type: 'fvg-bull', label: 'A+ FVG', time: c0.time, top: c2.low, bot: c0.high, i });
+        }
       }
-      if (c2.high < c0.low) {
+      if (c2.high < c0.low && strongDisp && volOk) {
+        const gap = c0.low - c2.high;
+        const mid = (c0.low + c2.high) / 2;
         const filled = cs.slice(i + 1).some(x => x.high >= c0.low);
-        if (!filled) bearFvgs.push({ type: 'fvg-bear', label: 'FVG', time: c0.time, top: c0.low, bot: c2.high });
+        if (!filled && gap >= atr * 0.25 && mid >= eq) {
+          bearFvgs.push({ type: 'fvg-bear', label: 'A+ FVG', time: c0.time, top: c0.low, bot: c2.high, i });
+        }
       }
     }
-    zones.push(...bullFvgs.slice(-2), ...bearFvgs.slice(-2));
+    if (bullFvgs.length) zones.push(bullFvgs[bullFvgs.length - 1]);
+    if (bearFvgs.length) zones.push(bearFvgs[bearFvgs.length - 1]);
 
-    // 2. Latest Unmitigated Order Blocks (1 bull + 1 bear)
+    // 4. HIGH-QUALITY OB (FVG ke saath bana hua + Unmitigated + P/D Zone)
     let bullOB = null, bearOB = null;
-    for (let i = n - 3; i >= Math.max(1, n - 55); i--) {
-      const c = cs[i], nx = cs[i + 1];
-      if (!bullOB && c.close < c.open && nx.close > c.high) {
+    for (let i = n - 4; i >= Math.max(1, n - 50); i--) {
+      const c = cs[i], nx = cs[i + 1], n2 = cs[i + 2];
+      const hasBullFvg = n2.low > c.high;
+      const hasBearFvg = n2.high < c.low;
+
+      if (!bullOB && c.close < c.open && nx.close > c.high && hasBullFvg) {
+        const mid = (c.high + c.low) / 2;
         const broken = cs.slice(i + 2).some(x => x.close < c.low);
-        if (!broken) bullOB = { type: 'ob-bull', label: 'OB', time: c.time, top: c.high, bot: c.low };
+        if (!broken && mid <= eq) {
+          bullOB = { type: 'ob-bull', label: 'HQ OB', time: c.time, top: c.high, bot: c.low };
+        }
       }
-      if (!bearOB && c.close > c.open && nx.close < c.low) {
+      if (!bearOB && c.close > c.open && nx.close < c.low && hasBearFvg) {
+        const mid = (c.high + c.low) / 2;
         const broken = cs.slice(i + 2).some(x => x.close > c.high);
-        if (!broken) bearOB = { type: 'ob-bear', label: 'OB', time: c.time, top: c.high, bot: c.low };
+        if (!broken && mid >= eq) {
+          bearOB = { type: 'ob-bear', label: 'HQ OB', time: c.time, top: c.high, bot: c.low };
+        }
       }
       if (bullOB && bearOB) break;
     }
@@ -1123,7 +1161,7 @@ setTimeout(load,0);
   }
 
   setTimeout(syncAndRender, 1200);
-  setInterval(renderZones, 300);      // scroll/zoom par instant exact sync
+  setInterval(renderZones, 300);
   setInterval(fetchZoneCandles, 12000);
   document.querySelectorAll('[data-sym],[data-tf],#goSym,#refBtn,#thBtn').forEach(el =>
     el.addEventListener('click', () => { lastFetchKey = ''; setTimeout(syncAndRender, 700); })
@@ -1131,6 +1169,7 @@ setTimeout(load,0);
   window.addEventListener('resize', renderZones);
 })();
 </script>
+
 
 </body>
 </html>
