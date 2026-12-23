@@ -1267,27 +1267,34 @@ Is format mein 4 short bullets do:
 
     out.textContent = 'AI live chart data analyze kar raha hai...';
 
+        const models = ['gemini-3.8-flash', 'gemini-3.5-flash', 'gemini-2.5-flash'];
     try {
-      const url = `https://generativelanguage.googleapis.com/v1beta/models/gemini-3.8-flash:generateContent?key=${encodeURIComponent(apiKey)}`;
-      
-      const res = await fetch(url, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          contents: [{ parts: [{ text: prompt }] }],
-          generationConfig: { temperature: 0.3, maxOutputTokens: 350 }
-        })
-      });
-      const data = await res.json();
-      if (!res.ok) {
-        out.textContent = `Error: ${data?.error?.message || 'API request failed. Key ya limit check karo.'}`;
-        return;
+      let lastErr = 'API request failed.';
+      for (const m of models) {
+        const url = `https://generativelanguage.googleapis.com/v1beta/models/${m}:generateContent?key=${encodeURIComponent(apiKey)}`;
+        const res = await fetch(url, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            contents: [{ parts: [{ text: prompt }] }],
+            generationConfig: { temperature: 0.3, maxOutputTokens: 350 }
+          })
+        });
+        const data = await res.json();
+        if (res.ok) {
+          const reply = data?.candidates?.[0]?.content?.parts?.[0]?.text || 'No response mila.';
+          out.textContent = reply.trim();
+          return;
+        }
+        lastErr = data?.error?.message || lastErr;
+        // High demand (503) ya rate limit (429) ho to agla model try karo
+        if (res.status !== 503 && res.status !== 429 && res.status !== 404) break;
       }
-      const reply = data?.candidates?.[0]?.content?.parts?.[0]?.text || 'No response mila.';
-      out.textContent = reply.trim();
+      out.textContent = `Error: ${lastErr}`;
     } catch (e) {
       out.textContent = 'Network error: Internet ya browser block check karo.';
     }
+
   }
 
   document.getElementById('aiAskBtn').onclick = askGemini;
