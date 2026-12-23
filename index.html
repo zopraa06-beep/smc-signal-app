@@ -954,6 +954,183 @@ setTimeout(load,0);
   );
 })();
 </script>
+<style>
+  #smcZonesOverlay {
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+    z-index: 4;
+    overflow: hidden;
+  }
+  .sz-box {
+    position: absolute;
+    box-sizing: border-box;
+    border-radius: 2px;
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
+    padding-right: 4px;
+    font-size: 9px;
+    font-weight: 800;
+    letter-spacing: 0.02em;
+    white-space: nowrap;
+  }
+  .sz-fvg-bull {
+    background: rgba(21, 128, 61, 0.14);
+    border-top: 1px dashed rgba(21, 128, 61, 0.65);
+    border-bottom: 1px dashed rgba(21, 128, 61, 0.65);
+    color: #15803D;
+  }
+  .sz-fvg-bear {
+    background: rgba(185, 28, 28, 0.14);
+    border-top: 1px dashed rgba(185, 28, 28, 0.65);
+    border-bottom: 1px dashed rgba(185, 28, 28, 0.65);
+    color: #B91C1C;
+  }
+  .sz-ob-bull {
+    background: rgba(2, 132, 199, 0.14);
+    border: 1px solid rgba(2, 132, 199, 0.70);
+    color: #0284C7;
+  }
+  .sz-ob-bear {
+    background: rgba(217, 119, 6, 0.14);
+    border: 1px solid rgba(217, 119, 6, 0.70);
+    color: #B45309;
+  }
+</style>
+
+<script>
+(() => {
+  let zoneCandles = [];
+  let lastFetchKey = '';
+  let lastFetchTs = 0;
+
+  const curSym = () => {
+    const t = (document.getElementById('pairTitle')?.textContent || 'BTC/USDT').split(' ')[0];
+    const clean = t.replace('/', '').replace('.P', '').toUpperCase();
+    return { sym: clean.endsWith('USDT') ? clean : 'BTCUSDT', isPerp: t.toUpperCase().includes('.P') };
+  };
+  const curTf = () => document.querySelector('#tfG .btn.active')?.dataset?.tf || '15m';
+
+  async function fetchZoneCandles() {
+    const { sym, isPerp } = curSym();
+    const tf = curTf();
+    const key = `${sym}|${isPerp ? '1' : '0'}|${tf}`;
+    if (key === lastFetchKey && Date.now() - lastFetchTs < 12000 && zoneCandles.length) return;
+
+    const urls = isPerp
+      ? [`https://fapi.binance.com/fapi/v1/klines?symbol=${sym}&interval=${tf}&limit=120`]
+      : [`https://data-api.binance.vision/api/v3/klines?symbol=${sym}&interval=${tf}&limit=120`, `https://api.binance.com/api/v3/klines?symbol=${sym}&interval=${tf}&limit=120`];
+
+    for (const u of urls) {
+      try {
+        const r = await fetch(u);
+        if (!r.ok) continue;
+        const d = await r.json();
+        if (Array.isArray(d) && d.length > 20) {
+          zoneCandles = d.map(k => ({
+            time: Math.floor(+k[0] / 1000),
+            open: +k[1], high: +k[2], low: +k[3], close: +k[4]
+          }));
+          lastFetchKey = key;
+          lastFetchTs = Date.now();
+          return;
+        }
+      } catch (e) {}
+    }
+  }
+
+  function detectZones(cs) {
+    const n = cs.length;
+    if (n < 15) return [];
+    const zones = [];
+
+    // 1. Fresh Unmitigated FVGs (max latest 2 bull + 2 bear)
+    const bullFvgs = [], bearFvgs = [];
+    for (let i = Math.max(2, n - 55); i < n - 1; i++) {
+      const c0 = cs[i - 2], c2 = cs[i];
+      if (c2.low > c0.high) {
+        const filled = cs.slice(i + 1).some(x => x.low <= c0.high);
+        if (!filled) bullFvgs.push({ type: 'fvg-bull', label: 'FVG', time: c0.time, top: c2.low, bot: c0.high });
+      }
+      if (c2.high < c0.low) {
+        const filled = cs.slice(i + 1).some(x => x.high >= c0.low);
+        if (!filled) bearFvgs.push({ type: 'fvg-bear', label: 'FVG', time: c0.time, top: c0.low, bot: c2.high });
+      }
+    }
+    zones.push(...bullFvgs.slice(-2), ...bearFvgs.slice(-2));
+
+    // 2. Latest Unmitigated Order Blocks (1 bull + 1 bear)
+    let bullOB = null, bearOB = null;
+    for (let i = n - 3; i >= Math.max(1, n - 55); i--) {
+      const c = cs[i], nx = cs[i + 1];
+      if (!bullOB && c.close < c.open && nx.close > c.high) {
+        const broken = cs.slice(i + 2).some(x => x.close < c.low);
+        if (!broken) bullOB = { type: 'ob-bull', label: 'OB', time: c.time, top: c.high, bot: c.low };
+      }
+      if (!bearOB && c.close > c.open && nx.close < c.low) {
+        const broken = cs.slice(i + 2).some(x => x.close > c.high);
+        if (!broken) bearOB = { type: 'ob-bear', label: 'OB', time: c.time, top: c.high, bot: c.low };
+      }
+      if (bullOB && bearOB) break;
+    }
+    if (bullOB) zones.push(bullOB);
+    if (bearOB) zones.push(bearOB);
+
+    return zones;
+  }
+
+  function renderZones() {
+    const chartEl = document.getElementById('tvChart');
+    const chart = window._tvChart;
+    const series = window._tvSeries;
+    if (!chartEl || !chart || !series || !zoneCandles.length) return;
+
+    let ov = document.getElementById('smcZonesOverlay');
+    if (!ov) {
+      ov = document.createElement('div');
+      ov.id = 'smcZonesOverlay';
+      chartEl.appendChild(ov);
+    }
+
+    const ts = chart.timeScale();
+    const maxRight = Math.max(0, chartEl.clientWidth - 68);
+    const zones = detectZones(zoneCandles);
+    let html = '';
+
+    for (const z of zones) {
+      const yTop = series.priceToCoordinate(z.top);
+      const yBot = series.priceToCoordinate(z.bot);
+      if (yTop == null || yBot == null) continue;
+
+      let xLeft = ts.timeToCoordinate(z.time);
+      if (xLeft == null || !isFinite(xLeft)) xLeft = 0;
+      if (xLeft >= maxRight - 8) continue;
+
+      const left = Math.max(0, xLeft);
+      const width = Math.max(12, maxRight - left);
+      const top = Math.min(yTop, yBot);
+      const height = Math.max(4, Math.abs(yBot - yTop));
+
+      html += `<div class="sz-box sz-${z.type}" style="left:${left}px;width:${width}px;top:${top}px;height:${height}px;">${height > 10 ? z.label : ''}</div>`;
+    }
+    ov.innerHTML = html;
+  }
+
+  async function syncAndRender() {
+    await fetchZoneCandles();
+    renderZones();
+  }
+
+  setTimeout(syncAndRender, 1200);
+  setInterval(renderZones, 300);      // scroll/zoom par instant exact sync
+  setInterval(fetchZoneCandles, 12000);
+  document.querySelectorAll('[data-sym],[data-tf],#goSym,#refBtn,#thBtn').forEach(el =>
+    el.addEventListener('click', () => { lastFetchKey = ''; setTimeout(syncAndRender, 700); })
+  );
+  window.addEventListener('resize', renderZones);
+})();
+</script>
 
 </body>
 </html>
