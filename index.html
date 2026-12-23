@@ -1170,6 +1170,128 @@ setTimeout(load,0);
 })();
 </script>
 
+<style>
+  .ai-panel{margin-top:10px;padding:12px;border-radius:14px;background:var(--card,#fff);border:1px solid var(--bd,#E2E8F0);display:flex;flex-direction:column;gap:8px}
+  .ai-head{display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap}
+  .ai-title{font-size:13px;font-weight:800;color:var(--tx,#18212F)}
+  .ai-row{display:flex;gap:6px;flex-wrap:wrap}
+  .ai-inp{flex:1;min-width:160px;padding:8px 10px;border-radius:10px;border:1px solid var(--bd,#E2E8F0);background:var(--sub,#F8FAFC);color:var(--tx,#18212F);font-size:12px}
+  .ai-btn{padding:8px 12px;border-radius:10px;border:1px solid var(--ac,#18212F);background:var(--ac,#18212F);color:var(--atx,#fff);font-size:12px;font-weight:800;cursor:pointer}
+  .ai-btn.sec{background:var(--sub,#F8FAFC);color:var(--tx,#18212F);border-color:var(--bd,#E2E8F0)}
+  .ai-out{padding:10px;border-radius:10px;background:var(--sub,#F8FAFC);border:1px solid var(--bd,#E2E8F0);font-size:12px;line-height:1.5;color:var(--tx,#18212F);white-space:pre-wrap}
+</style>
+
+<script>
+(() => {
+  const sigCard = document.getElementById('sigCard');
+  if (!sigCard || document.getElementById('aiAnalystBox')) return;
+
+  const box = document.createElement('div');
+  box.id = 'aiAnalystBox';
+  box.className = 'ai-panel';
+  box.innerHTML = `
+    <div class="ai-head">
+      <div class="ai-title">AI SMC Analyst (Free Gemini)</div>
+      <button type="button" class="ai-btn sec" id="aiKeyToggle">API Key</button>
+    </div>
+    <div class="ai-row" id="aiKeyRow" style="display:none;">
+      <input type="password" class="ai-inp" id="aiKeyInp" placeholder="Paste Gemini API key (saved locally)">
+      <button type="button" class="ai-btn sec" id="aiKeySave">Save</button>
+    </div>
+    <div class="ai-row">
+      <button type="button" class="ai-btn" id="aiAskBtn" style="flex:1;">Ask AI: Market Logic & Signal</button>
+    </div>
+    <div class="ai-out" id="aiOut">Key save karke "Ask AI" dabao — AI live chart ka SMC logic, liquidity trap, aur verdict Hinglish mein batayega.</div>
+  `;
+  sigCard.insertAdjacentElement('afterend', box);
+
+  const KEY_STORE = 'smc_gemini_api_key_v1';
+  const keyRow = document.getElementById('aiKeyRow');
+  const keyInp = document.getElementById('aiKeyInp');
+  const out = document.getElementById('aiOut');
+
+  keyInp.value = localStorage.getItem(KEY_STORE) || '';
+  if (!keyInp.value) keyRow.style.display = 'flex';
+
+  document.getElementById('aiKeyToggle').onclick = () => {
+    keyRow.style.display = keyRow.style.display === 'none' ? 'flex' : 'none';
+  };
+
+  document.getElementById('aiKeySave').onclick = () => {
+    const v = keyInp.value.trim();
+    if (!v) {
+      localStorage.removeItem(KEY_STORE);
+      out.textContent = 'API key clear ho gayi.';
+      return;
+    }
+    localStorage.setItem(KEY_STORE, v);
+    keyRow.style.display = 'none';
+    out.textContent = 'API key phone mein safely save ho gayi! Ab "Ask AI" dabao.';
+  };
+
+  async function askGemini() {
+    const apiKey = (localStorage.getItem(KEY_STORE) || '').trim();
+    if (!apiKey) {
+      keyRow.style.display = 'flex';
+      out.textContent = 'Pehle apni free Gemini API key paste karke Save karo.';
+      return;
+    }
+
+    const pair = document.getElementById('pairTitle')?.textContent || 'BTC/USDT';
+    const tf = document.querySelector('#tfG .btn.active')?.dataset?.tf || '15m';
+    const sigTitle = document.getElementById('sigTitle')?.textContent || '';
+    const sigSub = document.getElementById('sigSub')?.textContent || '';
+    const verdict = document.getElementById('masterVerdict')?.textContent || '';
+    const htf = document.querySelector('.htf-bar, #htfBar')?.textContent || '';
+    const ent = document.getElementById('vEnt')?.textContent || '—';
+    const sl = document.getElementById('vSL')?.textContent || '—';
+    const tp = document.getElementById('vTP')?.textContent || '—';
+    const rr = document.getElementById('vRR')?.textContent || '—';
+    const zonesTxt = [...document.querySelectorAll('#smcZonesOverlay .sz-box')]
+      .map(el => el.textContent.trim()).filter(Boolean).join(', ') || 'None visible';
+
+    const prompt = `Tum ek strict ICT/SMC crypto trading analyst ho. Neeche diye gaye live dashboard data ko analyze karke Hinglish mein short aur practical verdict do:
+- Pair & TF: ${pair} (${tf})
+- Current Signal: ${sigTitle}
+- Narrative/Reason: ${sigSub}
+- L3-L11 Status: ${verdict}
+- HTF Banner: ${htf}
+- Entry: ${ent} | SL: ${sl} | TP: ${tp} | RR: ${rr}
+- Active Chart Zones: ${zonesTxt}
+
+Is format mein 4 short bullets do:
+1) Market Logic (kya chal raha hai — sweep/trap/displacement/range)
+2) Bias Verdict (BUY / SELL / WAIT — ek hi clear choice)
+3) Entry/Plan (agar WAIT ho to kis zone ya confirmation ka wait karein)
+4) Risk Check (main invalidation kya hai)`;
+
+    out.textContent = 'AI live chart data analyze kar raha hai...';
+
+    try {
+      const url = `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent?key=${encodeURIComponent(apiKey)}`;
+      const res = await fetch(url, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          contents: [{ parts: [{ text: prompt }] }],
+          generationConfig: { temperature: 0.3, maxOutputTokens: 350 }
+        })
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        out.textContent = `Error: ${data?.error?.message || 'API request failed. Key ya limit check karo.'}`;
+        return;
+      }
+      const reply = data?.candidates?.[0]?.content?.parts?.[0]?.text || 'No response mila.';
+      out.textContent = reply.trim();
+    } catch (e) {
+      out.textContent = 'Network error: Internet ya browser block check karo.';
+    }
+  }
+
+  document.getElementById('aiAskBtn').onclick = askGemini;
+})();
+</script>
 
 </body>
 </html>
