@@ -279,7 +279,7 @@ function buildSignal(cs,htf){
   const htfBias=hm?hm.bias:m.bias;
   const eq=(m.lH.p+m.lL.p)/2;
   const aligned=m.bias===htfBias;
-  const isBull=htfBias==='bull';
+  const isBull=m.bias==='bull';
   const prot=isBull?(m.stl[m.stl.length-1]||m.lL):(m.sth[m.sth.length-1]||m.lH);
   const protSafe=prot?(isBull?price>prot.p:price<prot.p):false;
 
@@ -336,7 +336,8 @@ function buildSignal(cs,htf){
 
   const atr=calcATR(cs,14),atrBuf=atr*0.5;
   let dir='WAIT',entry=null,sl=null,tp=null,rr=null;
-  if(score>=5&&aligned&&kzOk&&mcOk&&dispOk){
+  const biasOk = aligned || (tf === '4h');
+if(score>=5&&biasOk&&kzOk&&mcOk&&dispOk){
     dir=isBull?'BUY':'SELL';
     const refFvg=isBull?bFvg:sFvg,refOB=isBull?bOB:sOB;
     entry=bpr?(bpr.top+bpr.bot)/2:refFvg?(refFvg.top+refFvg.bot)/2:refOB?(refOB.top+refOB.bot)/2:price;
